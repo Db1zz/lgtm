@@ -5,6 +5,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   create-release:
@@ -85,6 +86,16 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --title "Backend $RELEASE_VERSION" \
             --generate-notes
+
+      - name: Trigger backend image build
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ steps.version.outputs.release }}
+        run: |
+          gh workflow run ci-backend.yaml \
+            --repo "$GITHUB_REPOSITORY" \
+            --ref main \
+            --field "release_tag=$RELEASE_VERSION"
 
       - name: Write release summary
         env:
