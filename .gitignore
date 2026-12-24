@@ -30,3 +30,11 @@ replay_pid*
 *.tmp
 *.swp
 *~
+
+# Node and Next.js
+node_modules/
+.next/
+out/
+coverage/
+.npm/
+.cache/

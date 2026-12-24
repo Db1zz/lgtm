@@ -1,0 +1,115 @@
+name: CI Frontend
+
+on:
+  release:
+    types:
+      - published
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Frontend release tag (for example 0.0.4)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: lgtm-frontend
+
+jobs:
+  verify-and-publish:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.release_tag || github.event.release.tag_name || github.ref }}
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: app/frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: app/frontend
+        run: npm ci
+
+      - name: Lint
+        working-directory: app/frontend
+        run: npm run lint
+
+      - name: Build
+        working-directory: app/frontend
+        run: npm run build
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Set image reference
+        id: image
+        shell: bash
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          echo "repository=ghcr.io/${owner}/${IMAGE_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Extract image metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.image.outputs.repository }}
+          tags: |
+            type=raw,value=latest
+            type=raw,value=${{ inputs.release_tag || github.event.release.tag_name }}
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: app/frontend
+          file: app/frontend/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Write image details
+        shell: bash
+        env:
+          IMAGE_REPOSITORY: ${{ steps.image.outputs.repository }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.event.release.tag_name }}
+        run: |
+          latest_ref="${IMAGE_REPOSITORY}:latest"
+          release_ref="${IMAGE_REPOSITORY}:${RELEASE_TAG}"
+
+          {
+            echo "## Frontend image"
+            echo ""
+            echo "**Repository:** \`${IMAGE_REPOSITORY}\`"
+            echo ""
+            echo "**Tags:**"
+            echo "- \`latest\`"
+            echo "- \`${RELEASE_TAG}\`"
+            echo ""
+            echo "**Docker pull:**"
+            echo "\`\`\`bash"
+            echo "docker pull ${release_ref}"
+            echo "\`\`\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          echo "::notice title=Frontend image::${latest_ref}"
+          echo "::notice title=Frontend image release tag::${release_ref}"
+          echo "Docker pull command:"
+          echo "docker pull ${release_ref}"

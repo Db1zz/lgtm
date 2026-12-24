@@ -26,6 +26,13 @@ jobs:
           cache: maven
           cache-dependency-path: app/backend/pom.xml
 
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: app/frontend/package-lock.json
+
       - name: Resolve Maven version
         id: version
         shell: bash
@@ -51,8 +58,27 @@ jobs:
           next_patch=$((patch + 1))
           next_snapshot="${major}.${minor}.${next_patch}-SNAPSHOT"
 
+          cd ../../
+          frontend_version=$(node -p "require('./app/frontend/package.json').version")
+          if [[ "$frontend_version" != "${release_version}-SNAPSHOT" ]]; then
+            echo "::error::Frontend package version must be ${release_version}-SNAPSHOT"
+            exit 1
+          fi
+
           echo "release=$release_version" >> "$GITHUB_OUTPUT"
           echo "next_snapshot=$next_snapshot" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare frontend release version
+        working-directory: app/frontend
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.release }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          npm version "$RELEASE_VERSION" --no-git-tag-version --allow-same-version
+          git add package.json package-lock.json
+          git -c core.pager=cat diff --cached --stat
+          git diff --cached --quiet || git commit -m "release(frontend): ${RELEASE_VERSION}"
 
       - name: Prepare release version
         working-directory: app/backend
@@ -76,6 +102,18 @@ jobs:
         run: |
           git push origin main
           git push origin "$RELEASE_VERSION"
+
+      - name: Prepare next frontend snapshot
+        working-directory: app/frontend
+        env:
+          NEXT_SNAPSHOT: ${{ steps.version.outputs.next_snapshot }}
+        run: |
+          npm version "$NEXT_SNAPSHOT" --no-git-tag-version --allow-same-version
+          git add package.json package-lock.json
+          git diff --cached --quiet && exit 0
+          git -c core.pager=cat diff --cached --stat
+          git commit -m "chore(frontend): prepare ${NEXT_SNAPSHOT}"
+          git push origin main
 
       - name: Create GitHub release
         env:
@@ -123,6 +161,42 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --exit-status
 
+      - name: Trigger frontend image build
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ steps.version.outputs.release }}
+        run: |
+          gh workflow run ci-frontend.yaml \
+            --repo "$GITHUB_REPOSITORY" \
+            --ref main \
+            --field "release_tag=$RELEASE_VERSION"
+
+          run_id=""
+          for attempt in $(seq 1 60); do
+            run_id=$(gh run list \
+              --repo "$GITHUB_REPOSITORY" \
+              --workflow ci-frontend.yaml \
+              --event workflow_dispatch \
+              --limit 10 \
+              --json databaseId,status,createdAt \
+              --jq 'sort_by(.createdAt) | reverse | .[0].databaseId')
+
+            if [[ -n "$run_id" && "$run_id" != "null" ]]; then
+              break
+            fi
+            sleep 2
+          done
+
+          if [[ -z "$run_id" || "$run_id" == "null" ]]; then
+            echo "::error::Frontend CI workflow run was not created"
+            exit 1
+          fi
+
+          echo "Frontend CI run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${run_id}"
+          gh run watch "$run_id" \
+            --repo "$GITHUB_REPOSITORY" \
+            --exit-status
+
       - name: Write release summary
         env:
           RELEASE_VERSION: ${{ steps.version.outputs.release }}
@@ -139,5 +213,10 @@ jobs:
             echo "**Docker pull:**"
             echo "\`\`\`bash"
             echo "docker pull ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/lgtm-backend:${RELEASE_VERSION}"
+            echo "\`\`\`"
+            echo ""
+            echo "**Frontend Docker pull:**"
+            echo "\`\`\`bash"
+            echo "docker pull ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/lgtm-frontend:${RELEASE_VERSION}"
             echo "\`\`\`"
           } >> "$GITHUB_STEP_SUMMARY"
