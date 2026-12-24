@@ -1,0 +1,106 @@
+name: Release Backend
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  create-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+          cache-dependency-path: app/backend/pom.xml
+
+      - name: Resolve Maven version
+        id: version
+        shell: bash
+        run: |
+          cd app/backend
+          project_version=$(./mvnw help:evaluate \
+            -Dexpression=project.version \
+            -q \
+            -DforceStdout)
+
+          if [[ ! "$project_version" =~ ^([0-9]+\.[0-9]+\.[0-9]+)-SNAPSHOT$ ]]; then
+            echo "::error::app/backend/pom.xml must contain a major.minor.patch-SNAPSHOT version"
+            exit 1
+          fi
+
+          release_version="${BASH_REMATCH[1]}"
+          if git ls-remote --exit-code --tags origin "refs/tags/$release_version" >/dev/null 2>&1; then
+            echo "::error::Tag $release_version already exists"
+            exit 1
+          fi
+
+          IFS='.' read -r major minor patch <<< "$release_version"
+          next_patch=$((patch + 1))
+          next_snapshot="${major}.${minor}.${next_patch}-SNAPSHOT"
+
+          echo "release=$release_version" >> "$GITHUB_OUTPUT"
+          echo "next_snapshot=$next_snapshot" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare release version
+        working-directory: app/backend
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.release }}
+          NEXT_SNAPSHOT: ${{ steps.version.outputs.next_snapshot }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          ./mvnw release:prepare \
+            --batch-mode \
+            -DpreparationGoals="clean verify" \
+            -DreleaseVersion="$RELEASE_VERSION" \
+            -DdevelopmentVersion="$NEXT_SNAPSHOT" \
+            -Dtag="$RELEASE_VERSION" \
+            -DpushChanges=false
+
+      - name: Push release
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.release }}
+        run: |
+          git push origin main
+          git push origin "$RELEASE_VERSION"
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ steps.version.outputs.release }}
+        run: |
+          gh release create "$RELEASE_VERSION" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Backend $RELEASE_VERSION" \
+            --generate-notes
+
+      - name: Write release summary
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.release }}
+          NEXT_SNAPSHOT: ${{ steps.version.outputs.next_snapshot }}
+        shell: bash
+        run: |
+          {
+            echo "## Backend release"
+            echo ""
+            echo "**Release tag:** \`${RELEASE_VERSION}\`"
+            echo "**GitHub release:** [Backend ${RELEASE_VERSION}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${RELEASE_VERSION})"
+            echo "**Next development version:** \`${NEXT_SNAPSHOT}\`"
+            echo ""
+            echo "**Docker pull:**"
+            echo "\`\`\`bash"
+            echo "docker pull ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/lgtm-backend:${RELEASE_VERSION}"
+            echo "\`\`\`"
+          } >> "$GITHUB_STEP_SUMMARY"
