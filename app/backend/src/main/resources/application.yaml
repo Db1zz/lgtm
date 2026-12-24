@@ -1,0 +1,6 @@
+spring:
+  application:
+    name: lgtm-app
+
+wasm:
+  emxx: ${WASM_EMXX:em++}

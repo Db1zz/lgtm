@@ -1,5 +1,6 @@
 package com.example.lgtmapp.service;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.io.BufferedReader;
@@ -10,12 +11,13 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 @Service
+@RequiredArgsConstructor
 public class WasmCompilationService {
-    private static final String EMXX = "/Users/georgiyonischenko/IdeaProjects/lgtm-app/scripts/emsdk/upstream/emscripten/em++";
+    private final WasmProperties wasmProperties;
 
     public Path compile(String sourceCode, Path outputFile) throws Exception {
         ProcessBuilder builder = new ProcessBuilder(
-                EMXX,
+                wasmProperties.getEmxx(),
                 "-O2",
                 "-sSTANDALONE_WASM=1",
                 "-x",

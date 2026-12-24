@@ -3,6 +3,7 @@ package com.example.lgtmapp.service;
 
 import com.dylibso.chicory.runtime.Store;
 import com.dylibso.chicory.wasi.WasiOptions;
+import com.dylibso.chicory.wasi.WasiExitException;
 import com.dylibso.chicory.wasi.WasiPreview1;
 import com.dylibso.chicory.wasm.Parser;
 import com.dylibso.chicory.wasm.WasmModule;
@@ -59,7 +60,13 @@ public class WasmRuntimeService {
                 module = Parser.parse(input);
             }
 
-            store.instantiate("user-program", module);
+            try {
+                store.instantiate("user-program", module);
+            } catch (WasiExitException e) {
+                if (e.exitCode() != 0) {
+                    throw new RuntimeException("WASM process exited with code " + e.exitCode(), e);
+                }
+            }
 
             return stdout.toString(StandardCharsets.UTF_8);
 
