@@ -4,6 +4,12 @@ on:
   release:
     types:
       - published
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Backend release tag (for example 0.0.1)"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -20,6 +26,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.release_tag || github.event.release.tag_name || github.ref }}
 
       - name: Set up Java
         uses: actions/setup-java@v5
@@ -50,7 +58,7 @@ jobs:
           images: ${{ steps.image.outputs.repository }}
           tags: |
             type=raw,value=latest
-            type=raw,value=${{ github.event.release.tag_name }}
+            type=raw,value=${{ inputs.release_tag || github.event.release.tag_name }}
 
       - name: Log in to GHCR
         uses: docker/login-action@v3
@@ -74,8 +82,9 @@ jobs:
         shell: bash
         env:
           IMAGE_REPOSITORY: ${{ steps.image.outputs.repository }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.event.release.tag_name }}
         run: |
-          release_tag="${{ github.event.release.tag_name }}"
+          release_tag="$RELEASE_TAG"
           latest_ref="${IMAGE_REPOSITORY}:latest"
           release_ref="${IMAGE_REPOSITORY}:${release_tag}"
 
