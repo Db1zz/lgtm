@@ -97,6 +97,32 @@ jobs:
             --ref main \
             --field "release_tag=$RELEASE_VERSION"
 
+          run_id=""
+          for attempt in $(seq 1 60); do
+            run_id=$(gh run list \
+              --repo "$GITHUB_REPOSITORY" \
+              --workflow ci-backend.yaml \
+              --event workflow_dispatch \
+              --limit 10 \
+              --json databaseId,status,createdAt \
+              --jq 'sort_by(.createdAt) | reverse | .[0].databaseId')
+
+            if [[ -n "$run_id" && "$run_id" != "null" ]]; then
+              break
+            fi
+            sleep 2
+          done
+
+          if [[ -z "$run_id" || "$run_id" == "null" ]]; then
+            echo "::error::Backend CI workflow run was not created"
+            exit 1
+          fi
+
+          echo "Backend CI run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${run_id}"
+          gh run watch "$run_id" \
+            --repo "$GITHUB_REPOSITORY" \
+            --exit-status
+
       - name: Write release summary
         env:
           RELEASE_VERSION: ${{ steps.version.outputs.release }}
