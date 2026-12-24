@@ -1,5 +1,10 @@
 TODO:
 
+Vmware, debian, minikube
+
+## Links
+Debian arm64 image: https://cdimage.debian.org/debian-cd/current/arm64/iso-cd/
+
 ## Frontend
 - [] A code editor (Monaco, CodeMirror, or similar)
 - [] A pre-loaded code example that demonstrates the language’s capabilities
