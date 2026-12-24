@@ -9,7 +9,7 @@
     </parent>
     <groupId>com.example</groupId>
     <artifactId>lgtm-app</artifactId>
-    <version>0.0.2-SNAPSHOT</version>
+    <version>0.0.2</version>
     <name>lgtm-app</name>
     <description>lgtm-app</description>
     <url />
@@ -22,7 +22,7 @@
     <scm>
         <connection>scm:git:https://github.com/Db1zz/lgtm.git</connection>
         <developerConnection>scm:git:https://github.com/Db1zz/lgtm.git</developerConnection>
-        <tag>HEAD</tag>
+        <tag>0.0.2</tag>
         <url>https://github.com/Db1zz/lgtm</url>
     </scm>
     <properties>
