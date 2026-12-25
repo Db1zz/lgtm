@@ -1,4 +1,4 @@
-package com.example.lgtmapp.service;
+package com.example.lgtmapp.properties;
 
 import lombok.Getter;
 import lombok.Setter;
