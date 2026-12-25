@@ -15,8 +15,29 @@ int main() {
     for (const auto& language : languages) {
         std::cout << language << std::endl;
     }
+    std::cout << std::endl << "This message is an ominous portent." << std::endl;
     return 0;
 }`;
+
+const EASTER_EGG_PHRASE = "ominous portent";
+
+function linkifyOutput(output: string) {
+  return output.split(EASTER_EGG_PHRASE).flatMap((part, index) =>
+    index === 0
+      ? [part]
+      : [
+          <a
+            key={index}
+            href="https://ominousportent.com"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {EASTER_EGG_PHRASE}
+          </a>,
+          part,
+        ]
+  );
+}
 
 function encodeShareValue(value: string) {
   return btoa(encodeURIComponent(value).replace(/%([0-9A-F]{2})/g, (_, hex) =>
@@ -501,7 +522,7 @@ export default function Home() {
             ) : output ? (
               <div className="success-output">
                 <span className="success-label">Success</span>
-                <pre>{output}</pre>
+                <pre>{linkifyOutput(output)}</pre>
               </div>
             ) : (
               <div className="empty-output">

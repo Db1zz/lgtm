@@ -306,6 +306,12 @@ button { cursor: pointer; }
   color: #dff8ed;
 }
 
+.success-output a {
+  color: #ff6b82;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .success-label {
   color: #56cc9d;
   font-size: 12px;
