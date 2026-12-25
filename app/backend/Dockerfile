@@ -3,7 +3,7 @@ FROM emscripten/emsdk:3.1.51
 USER root
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends openjdk-17-jre-headless \
+    && apt-get install -y --no-install-recommends openjdk-25-jre-headless \
     && rm -rf /var/lib/apt/lists/*
 
 RUN useradd --create-home --uid 1001 appuser \
