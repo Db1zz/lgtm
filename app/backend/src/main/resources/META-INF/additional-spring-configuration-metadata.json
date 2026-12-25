@@ -1,0 +1,19 @@
+{
+  "groups": [
+    {
+      "name": "wasm",
+      "type": "com.example.lgtmapp.properties.WasmProperties",
+      "sourceType": "com.example.lgtmapp.properties.WasmProperties",
+      "description": "WebAssembly compilation settings."
+    }
+  ],
+  "properties": [
+    {
+      "name": "wasm.emxx",
+      "type": "java.lang.String",
+      "sourceType": "com.example.lgtmapp.properties.WasmProperties",
+      "description": "Emscripten C++ compiler executable.",
+      "defaultValue": "em++"
+    }
+  ]
+}
