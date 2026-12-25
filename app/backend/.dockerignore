@@ -1,4 +1,7 @@
 **
-!target/
-target/*
-!target/lgtm-app-*.jar
+!pom.xml
+!mvnw
+!.mvn/
+!.mvn/**
+!src/
+!src/**

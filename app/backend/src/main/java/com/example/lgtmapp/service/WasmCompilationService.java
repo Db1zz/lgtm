@@ -1,5 +1,6 @@
 package com.example.lgtmapp.service;
 
+import com.example.lgtmapp.properties.WasmProperties;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
