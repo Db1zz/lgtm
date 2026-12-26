@@ -92,6 +92,9 @@ IPFS does not enforce private access. Never publish secrets or sensitive code.
 
 The history page shows owned or all public snippets, with owned entries first in the public view.
 It supports date and CID filters, sorting, pagination and loading a snippet into the editor.
+Owners can delete their own entries. When no other history entry references the same CID, the
+application unpins it from its local IPFS node; other references keep it pinned. Deletion does
+not remove copies from other IPFS nodes, and unpinned local data may remain until garbage collection.
 Existing compatible IPFS pins are imported anonymously with unknown dates; date filters exclude
 them. Import checks the node periodically when history is requested and can take time on a node
 with many pins. Shared source and output files are limited to 10 MiB each.

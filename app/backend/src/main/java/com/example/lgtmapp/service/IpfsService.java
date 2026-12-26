@@ -104,6 +104,29 @@ public class IpfsService {
         return result;
     }
 
+    public void unpin(final String cid) {
+        updatePin("rm", cid);
+    }
+
+    public void pin(final String cid) {
+        updatePin("add", cid);
+    }
+
+    private void updatePin(final String operation, final String cid) {
+        if (!validCid(cid)) {
+            throw new IllegalArgumentException("Invalid IPFS CID.");
+        }
+        final var response = kubo.post().uri(builder -> builder.path("/api/v0/pin/" + operation)
+                        .queryParam("arg", cid).build())
+                .retrieve().body(tools.jackson.databind.JsonNode.class);
+        if (response != null && response.path("Pins").isArray()) {
+            for (final var pin : response.path("Pins")) {
+                if (cid.equals(pin.asString())) return;
+            }
+        }
+        throw new IllegalStateException("Kubo returned an invalid pin response.");
+    }
+
     public String readFile(final String cid, final String filename) {
         if (!validCid(cid) || !("main.cpp".equals(filename) || "output.txt".equals(filename))) {
             throw new IllegalArgumentException("Invalid IPFS file.");

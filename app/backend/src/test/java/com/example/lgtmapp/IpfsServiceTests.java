@@ -83,6 +83,23 @@ class IpfsServiceTests {
     }
 
     @Test
+    void unpinsOnlyAValidatedCid() {
+        final var request = new AtomicReference<String>();
+        respond(200, "{\"Pins\":[\"testcid\"]}", request);
+
+        service(Duration.ofSeconds(5)).unpin("testcid");
+
+        assertTrue(request.get().startsWith("POST /api/v0/pin/rm?arg=testcid"));
+        assertThrows(IllegalArgumentException.class, () -> service(Duration.ofSeconds(5)).unpin("../bad"));
+    }
+
+    @Test
+    void rejectsInvalidPinResponses() {
+        respond(200, "{\"Pins\":[\"differentcid\"]}", new AtomicReference<>());
+        assertThrows(IllegalStateException.class, () -> service(Duration.ofSeconds(5)).unpin("testcid"));
+    }
+
+    @Test
     void limitsUntrustedSharedFiles() {
         respond(200, "x".repeat(10 * 1024 * 1024 + 1), new AtomicReference<>());
         assertThrows(IllegalStateException.class,
@@ -121,15 +138,15 @@ class IpfsServiceTests {
         properties.setApiUrl(System.getenv("IPFS_TEST_API_URL"));
         final var code = "// public IPFS integration test " + UUID.randomUUID();
         final var client = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.ALWAYS).build();
-
-        final var link = new IpfsService(properties, JsonMapper.builder().build()).publish(code, "");
+        final var ipfs = new IpfsService(properties, JsonMapper.builder().build());
+        final var link = ipfs.publish(code, "");
 
         try {
             assertEquals(code, rpc(client, properties.getApiUrl(), "cat?arg=" + link.cid() + "/main.cpp").body());
             assertEquals("", rpc(client, properties.getApiUrl(), "cat?arg=" + link.cid() + "/output.txt").body());
             assertTrue(rpc(client, properties.getApiUrl(), "pin/ls?arg=" + link.cid()).body().contains("recursive"));
         } finally {
-            assertEquals(200, rpc(client, properties.getApiUrl(), "pin/rm?arg=" + link.cid()).statusCode());
+            ipfs.unpin(link.cid());
         }
     }
 

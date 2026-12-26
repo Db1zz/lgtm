@@ -9,6 +9,7 @@ import org.springframework.data.repository.query.Param;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface SharedSnippetRepository extends CrudRepository<SharedSnippetEntity, UUID> {
@@ -33,6 +34,12 @@ public interface SharedSnippetRepository extends CrudRepository<SharedSnippetEnt
             ON CONFLICT DO NOTHING
             """)
     int importIfMissing(@Param("id") UUID id, @Param("cid") String cid);
+
+    @Query("SELECT * FROM shared_snippet WHERE id = :id AND owner_id = :owner FOR UPDATE")
+    Optional<SharedSnippetEntity> lockOwned(@Param("id") UUID id, @Param("owner") UUID owner);
+
+    @Query("SELECT EXISTS (SELECT 1 FROM shared_snippet WHERE cid = :cid)")
+    boolean existsByCid(@Param("cid") String cid);
 
     @Modifying
     @Query("UPDATE shared_snippet SET owner_id = :newOwner WHERE owner_id = :oldOwner")

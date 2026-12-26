@@ -8,10 +8,12 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -61,6 +63,23 @@ public class SharedSnippetController {
         } catch (final RestClientException | IllegalStateException e) {
             log.warn("Could not read shared snippet {}", id, e);
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Could not read the shared snippet.", e);
+        }
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@PathVariable final UUID id, final HttpServletRequest request) {
+        final var account = accounts.current(request.getSession(false));
+        if (account == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sign in before deleting a snippet.");
+        }
+        try {
+            if (!snippets.delete(account, id)) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Snippet not found.");
+            }
+        } catch (final RestClientException | IllegalStateException e) {
+            log.warn("Could not delete shared snippet {}", id, e);
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Could not remove the IPFS pin.", e);
         }
     }
 }

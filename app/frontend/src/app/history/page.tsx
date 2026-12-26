@@ -16,7 +16,7 @@ type Snippet = { id: string; cid: string; code: string; output: string; gatewayU
 type Filters = { cid: string; from: string; to: string };
 
 export default function HistoryPage() {
-  const { user } = useAccount();
+  const { user, request } = useAccount();
   const [view, setView] = useState<"mine" | "public">("mine");
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(10);
@@ -27,6 +27,8 @@ export default function HistoryPage() {
   const [selected, setSelected] = useState<Snippet | null>(null);
   const [loading, setLoading] = useState(true);
   const [previewLoading, setPreviewLoading] = useState(false);
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [refresh, setRefresh] = useState(0);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -52,7 +54,7 @@ export default function HistoryPage() {
     }
     void load();
     return () => controller.abort();
-  }, [view, page, pageSize, sort, filters, user]);
+  }, [view, page, pageSize, sort, filters, user, refresh]);
 
   function applyFilters(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -71,6 +73,31 @@ export default function HistoryPage() {
       setError(caught instanceof Error ? caught.message : "Could not load this snippet.");
     } finally {
       setPreviewLoading(false);
+    }
+  }
+
+  async function deleteSnippet(id: string) {
+    if (!window.confirm(
+      "Delete this entry? It may remain available from other IPFS nodes or other shares."
+    )) return;
+    setDeleting(id);
+    setError("");
+    try {
+      const response = await request(`/api/code/shares/${encodeURIComponent(id)}`, { method: "DELETE" });
+      if (!response.ok) {
+        throw new Error(response.status === 401
+          ? "Your session has expired. Sign in again to delete this entry."
+          : response.status === 404
+            ? "This entry is no longer available or is not yours."
+            : "Could not delete this entry. Please try again.");
+      }
+      setSelected((current) => current?.id === id ? null : current);
+      if (page > 0 && result?.items.length === 1) setPage((current) => current - 1);
+      else setRefresh((current) => current + 1);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not delete this entry.");
+    } finally {
+      setDeleting(null);
     }
   }
 
@@ -130,8 +157,15 @@ export default function HistoryPage() {
                   <span>{item.savedAt ? new Date(item.savedAt).toLocaleString() : "Date unknown"}</span>
                   <code>{item.cid}</code>
                 </div>
-                <button className="panel-button" type="button" disabled={previewLoading}
-                  onClick={() => preview(item.id)}>View snippet</button>
+                <div className="history-actions">
+                  <button className="panel-button" type="button" disabled={previewLoading || deleting !== null}
+                    onClick={() => preview(item.id)}>View snippet</button>
+                  {item.owned ? <button className="panel-button" type="button"
+                    disabled={previewLoading || deleting !== null}
+                    onClick={() => void deleteSnippet(item.id)}>
+                    {deleting === item.id ? "Deleting…" : "Delete"}
+                  </button> : null}
+                </div>
               </li>
             ))}
           </ul>

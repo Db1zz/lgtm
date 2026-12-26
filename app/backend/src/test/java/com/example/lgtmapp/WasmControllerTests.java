@@ -3,9 +3,7 @@ package com.example.lgtmapp;
 import com.example.lgtmapp.controller.WasmController;
 import com.example.lgtmapp.dto.CodeExecuteRequest;
 import com.example.lgtmapp.dto.CodeExecuteResponse;
-import com.example.lgtmapp.dto.IpfsLink;
 import com.example.lgtmapp.service.AccountService;
-import com.example.lgtmapp.service.IpfsService;
 import com.example.lgtmapp.service.ExecutionFailureException;
 import com.example.lgtmapp.service.ExecutionLimitException;
 import com.example.lgtmapp.service.SharedSnippetService;
@@ -28,10 +26,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 class WasmControllerTests {
     private final WasmRuntimeService runtime = mock(WasmRuntimeService.class);
-    private final IpfsService ipfs = mock(IpfsService.class);
     private final AccountService accounts = mock(AccountService.class);
     private final SharedSnippetService snippets = mock(SharedSnippetService.class);
-    private final WasmController controller = new WasmController(runtime, ipfs, accounts, snippets);
+    private final WasmController controller = new WasmController(runtime, accounts, snippets);
     private final MockHttpSession session = new MockHttpSession();
     private final AccountService.Account guest =
             new AccountService.Account(UUID.randomUUID(), "Guest", null, Instant.now(), null);
@@ -44,19 +41,21 @@ class WasmControllerTests {
     @Test
     void returnsOutputAndLink() throws Exception {
         when(runtime.execute("code")).thenReturn("output");
-        when(ipfs.publish("code", "output")).thenReturn(new IpfsLink("cid", "http://gateway.test/ipfs/cid"));
+        when(snippets.publish(guest, "code", "output"))
+                .thenReturn(new CodeExecuteResponse("output", "cid", "http://gateway.test/ipfs/cid", null));
 
         final var response = controller.execute(new CodeExecuteRequest("C++", "code"), true, session);
 
         assertEquals(new CodeExecuteResponse("output", "cid", "http://gateway.test/ipfs/cid", null),
                 response.getBody());
-        verify(snippets).save(guest, "cid");
+        verify(snippets).publish(guest, "code", "output");
     }
 
     @Test
     void stillReturnsOutputWhenIpfsFails() throws Exception {
         when(runtime.execute("code")).thenReturn("output");
-        when(ipfs.publish("code", "output")).thenThrow(new IllegalStateException("Kubo is down"));
+        when(snippets.publish(guest, "code", "output"))
+                .thenReturn(new CodeExecuteResponse("output", null, null, "Could not upload the execution to IPFS."));
 
         final var response = controller.execute(new CodeExecuteRequest("C++", "code"), true, session);
 
@@ -72,13 +71,14 @@ class WasmControllerTests {
         final var response = controller.execute(new CodeExecuteRequest("C++", "code"), false, session);
 
         assertEquals(new CodeExecuteResponse("output", null, null, null), response.getBody());
-        verify(ipfs, never()).publish(any(), any());
+        verify(snippets, never()).publish(any(), any(), any());
     }
 
     @Test
     void bindsUploadQueryParameterAndDefaultsToEnabled() throws Exception {
         when(runtime.execute("code")).thenReturn("output");
-        when(ipfs.publish("code", "output")).thenReturn(new IpfsLink("cid", "http://gateway.test/ipfs/cid"));
+        when(snippets.publish(guest, "code", "output"))
+                .thenReturn(new CodeExecuteResponse("output", "cid", "http://gateway.test/ipfs/cid", null));
         final var mvc = MockMvcBuilders.standaloneSetup(controller).build();
         final var body = "{\"langType\":\"C++\",\"body\":\"code\"}";
 
@@ -91,7 +91,7 @@ class WasmControllerTests {
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isBadRequest());
 
-        verify(ipfs, times(1)).publish("code", "output");
+        verify(snippets, times(1)).publish(guest, "code", "output");
         verify(runtime, times(2)).execute("code");
     }
 
@@ -102,7 +102,7 @@ class WasmControllerTests {
         final var response = controller.execute(new CodeExecuteRequest("C++", "code"), true, session);
 
         assertEquals(400, response.getStatusCode().value());
-        verify(ipfs, never()).publish(any(), any());
+        verify(snippets, never()).publish(any(), any(), any());
     }
 
     @Test
@@ -117,7 +117,7 @@ class WasmControllerTests {
                 .andExpect(jsonPath("$.detail").value("WASM process exited with code 3"))
                 .andExpect(jsonPath("$.output").value("partial output"))
                 .andExpect(jsonPath("$.stderr").value("diagnostic"));
-        verify(ipfs, never()).publish(any(), any());
+        verify(snippets, never()).publish(any(), any(), any());
     }
 
     @Test
@@ -137,8 +137,9 @@ class WasmControllerTests {
     @Test
     void reportsWhenACompletedUploadCannotBeRecorded() throws Exception {
         when(runtime.execute("code")).thenReturn("output");
-        when(ipfs.publish("code", "output")).thenReturn(new IpfsLink("cid", "http://gateway.test/ipfs/cid"));
-        doThrow(new IllegalStateException("database unavailable")).when(snippets).save(guest, "cid");
+        when(snippets.publish(guest, "code", "output")).thenReturn(new CodeExecuteResponse(
+                "output", "cid", "http://gateway.test/ipfs/cid",
+                "The code was published, but could not be saved to your history."));
 
         final var response = controller.execute(new CodeExecuteRequest("C++", "code"), true, session);
 
@@ -155,6 +156,6 @@ class WasmControllerTests {
                 .getStatusCode().value());
         assertEquals(200, controller.execute(new CodeExecuteRequest("C++", "code"), false, session)
                 .getStatusCode().value());
-        verify(ipfs, never()).publish(any(), any());
+        verify(snippets, never()).publish(any(), any(), any());
     }
 }

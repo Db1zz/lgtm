@@ -649,6 +649,12 @@ button { cursor: pointer; }
   min-width: 0;
 }
 
+.history-list li .history-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .history-list code {
   overflow-wrap: anywhere;
 }
