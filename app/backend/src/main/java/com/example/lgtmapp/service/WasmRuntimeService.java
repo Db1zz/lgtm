@@ -1,77 +1,163 @@
 
 package com.example.lgtmapp.service;
 
+import com.dylibso.chicory.runtime.HostFunction;
+import com.dylibso.chicory.runtime.Instance;
 import com.dylibso.chicory.runtime.Store;
 import com.dylibso.chicory.wasi.WasiOptions;
 import com.dylibso.chicory.wasi.WasiExitException;
 import com.dylibso.chicory.wasi.WasiPreview1;
 import com.dylibso.chicory.wasm.Parser;
 import com.dylibso.chicory.wasm.WasmModule;
+import com.dylibso.chicory.wasm.types.FunctionType;
+import com.dylibso.chicory.wasm.types.MemoryLimits;
+import com.dylibso.chicory.wasm.types.OpCode;
+import com.dylibso.chicory.wasm.types.ValType;
+import com.example.lgtmapp.properties.WasmProperties;
+import com.example.lgtmapp.service.ExecutionLimitException.Limit;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
-import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @Service
 @RequiredArgsConstructor
 public class WasmRuntimeService {
 
     private final WasmCompilationService wasmCompilationService;
+    private final WasmProperties wasmProperties;
 
-    public String execute(String rawCode) throws Exception {
+    public String execute(final String rawCode) throws Exception {
 
-        Path outputDir = Path.of(
+        final var outputDir = Path.of(
                 System.getProperty("java.io.tmpdir"),
                 "wasmExecutables"
         );
 
         Files.createDirectories(outputDir);
 
-        Path execPath = outputDir.resolve(
+        final var execPath = outputDir.resolve(
                 UUID.randomUUID() + ".wasm"
         );
-
-        ByteArrayOutputStream stdout = new ByteArrayOutputStream();
-        ByteArrayOutputStream stderr = new ByteArrayOutputStream();
 
         try {
             wasmCompilationService.compile(rawCode, execPath);
 
-            WasiOptions options = WasiOptions.builder()
-                    .withStdout(stdout)
-                    .withStderr(stderr)
-                    .build();
-
-            WasiPreview1 wasi = WasiPreview1.builder()
-                    .withOptions(options)
-                    .build();
-
-            Store store = new Store()
-                    .addFunction(wasi.toHostFunctions());
-
-            WasmModule module;
-
-            try (InputStream input = Files.newInputStream(execPath)) {
-                module = Parser.parse(input);
-            }
-
-            try {
-                store.instantiate("user-program", module);
-            } catch (WasiExitException e) {
-                if (e.exitCode() != 0) {
-                    throw new RuntimeException("WASM process exited with code " + e.exitCode(), e);
-                }
-            }
-
-            return stdout.toString(StandardCharsets.UTF_8);
+            return run(Parser.parse(execPath));
 
         } finally {
             Files.deleteIfExists(execPath);
         }
+    }
+
+    private String run(final WasmModule module) throws Exception {
+        final var timeout = wasmProperties.getExecutionTimeout();
+        final var outputLimit = wasmProperties.getOutputLimit();
+        final var memoryPages = wasmProperties.memoryLimitPages();
+
+        // The limit covers stdout and stderr separately from each other.
+        final var stdout = new LimitedOutputStream(outputLimit.toBytes());
+        final var stderr = new LimitedOutputStream(outputLimit.toBytes());
+        final var cancelled = new AtomicBoolean();
+        final var memoryRefused = new AtomicBoolean();
+
+        final var options = WasiOptions.builder()
+                .withStdout(stdout)
+                .withStderr(stderr)
+                .build();
+
+        final var wasi = WasiPreview1.builder()
+                .withOptions(options)
+                .build();
+
+        final var store = new Store()
+                .addFunction(wasi.toHostFunctions())
+                // Imported by Emscripten modules that may grow their memory.
+                .addFunction(new HostFunction(
+                        "env",
+                        "emscripten_notify_memory_growth",
+                        FunctionType.of(List.of(ValType.I32), List.of()),
+                        (instance, args) -> null));
+
+        final var task = new FutureTask<Void>(() -> {
+            store.instantiate("user-program", imports -> Instance.builder(module)
+                    .withImportValues(imports)
+                    .withMemoryLimits(new MemoryLimits(memoryPages, memoryPages))
+                    .withUnsafeExecutionListener((instruction, stack) -> {
+                        if (cancelled.get()) {
+                            throw new IllegalStateException("Execution cancelled");
+                        }
+                        // Memory starts at its maximum, so every request to grow it is refused.
+                        if (instruction.opcode() == OpCode.MEMORY_GROW && stack.peek() != 0) {
+                            memoryRefused.set(true);
+                        }
+                    })
+                    .build());
+            return null;
+        });
+
+        final var thread = new Thread(task, "wasm-execution");
+        thread.setDaemon(true);
+        thread.start();
+
+        final var failure = awaitFailure(task, thread, cancelled, timeout);
+
+        if (stdout.isExceeded() || stderr.isExceeded()) {
+            throw new ExecutionLimitException(Limit.OUTPUT_LIMIT_EXCEEDED,
+                    "Output limit exceeded: the program printed more than " + outputLimit.toBytes() + " bytes.");
+        }
+
+        final var failed = failure != null
+                && !(failure instanceof final WasiExitException exit && exit.exitCode() == 0);
+        if (failed) {
+            if (memoryRefused.get()) {
+                throw memoryLimitExceeded(wasmProperties);
+            }
+            if (failure instanceof final WasiExitException exit) {
+                throw new RuntimeException("WASM process exited with code " + exit.exitCode(), failure);
+            }
+            throw new RuntimeException("WASM execution failed: " + failure.getMessage(), failure);
+        }
+
+        return stdout.content();
+    }
+
+    /** Waits for the program and returns what it failed with, or null. Stops it once the time limit has passed. */
+    private Throwable awaitFailure(
+            final FutureTask<Void> task,
+            final Thread thread,
+            final AtomicBoolean cancelled,
+            final Duration timeout
+    ) throws InterruptedException {
+        try {
+            task.get(timeout.toNanos(), TimeUnit.NANOSECONDS);
+            return null;
+        } catch (final TimeoutException e) {
+            throw new ExecutionLimitException(Limit.TIME_LIMIT_EXCEEDED,
+                    "Time limit exceeded: execution took longer than " + timeout.toMillis() + " ms.");
+        } catch (final ExecutionException e) {
+            return e.getCause();
+        } finally {
+            if (thread.isAlive()) {
+                cancelled.set(true);
+                thread.interrupt();
+                thread.join();
+            }
+        }
+    }
+
+    static ExecutionLimitException memoryLimitExceeded(final WasmProperties properties) {
+        return new ExecutionLimitException(Limit.MEMORY_LIMIT_EXCEEDED,
+                "Memory limit exceeded: the program needs more than "
+                        + properties.getMemoryLimit().toBytes() + " bytes.");
     }
 }

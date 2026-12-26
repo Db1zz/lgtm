@@ -141,7 +141,7 @@ java_major() {
 
 ensure_docker() {
   if ! command -v docker >/dev/null 2>&1; then
-    echo "Error: Docker is required for container fallback, but Docker is not installed." >&2
+    echo "Error: Docker is required for IPFS and container fallback, but Docker is not installed." >&2
     echo "Install Docker Desktop or Docker Engine, then run this script again." >&2
     exit 1
   fi
@@ -198,8 +198,8 @@ fi
 if [[ ! -x "$BACKEND_DIR/mvnw" ]]; then
   BACKEND_REASONS+=("Backend Maven wrapper is missing or not executable")
 fi
-if ! command -v em++ >/dev/null 2>&1; then
-  BACKEND_REASONS+=("Emscripten compiler 'em++' is not on PATH")
+if ! command -v "${WASM_EMXX:-em++}" >/dev/null 2>&1; then
+  BACKEND_REASONS+=("Emscripten compiler '${WASM_EMXX:-em++}' was not found")
 fi
 
 if [[ ${#BACKEND_REASONS[@]} -eq 0 ]]; then
@@ -228,18 +228,17 @@ if [[ ${#FRONTEND_REASONS[@]} -eq 0 ]]; then
   FRONTEND_MODE="local"
 fi
 
-if [[ "$BACKEND_MODE" == "container" || "$FRONTEND_MODE" == "container" ]]; then
-  ensure_docker
-fi
+ensure_docker
 
 echo "Local dependency evaluation:"
+echo "  IPFS:     Docker Compose"
 echo "  Backend:  $BACKEND_MODE"
 if [[ "$BACKEND_MODE" == "container" ]]; then
   for reason in "${BACKEND_REASONS[@]}"; do
     echo "    - $reason"
   done
 else
-  echo "    - Java 25 found, Maven wrapper present, and em++ found"
+  echo "    - Java 25 found, Maven wrapper present, and Emscripten compiler found"
 fi
 echo "  Frontend: $FRONTEND_MODE"
 if [[ "$FRONTEND_MODE" == "container" ]]; then
@@ -256,13 +255,58 @@ if [[ "$CHECK_ONLY" == "true" ]]; then
   exit 0
 fi
 
+echo "Starting IPFS..."
+docker compose -f "$ROOT_DIR/compose.yaml" up -d ipfs
+
+BACKEND_PORT="${SERVER_PORT:-8080}"
+FRONTEND_PORT="${PORT:-3000}"
+GATEWAY_BINDING="$(docker compose -f "$ROOT_DIR/compose.yaml" port ipfs 8080)"
+RPC_BINDING="$(docker compose -f "$ROOT_DIR/compose.yaml" port ipfs 5001)"
+GATEWAY_PORT="${GATEWAY_BINDING##*:}"
+RPC_PORT="${RPC_BINDING##*:}"
+IPFS_CONTAINER="$(docker compose -f "$ROOT_DIR/compose.yaml" ps -q ipfs)"
+IPFS_NETWORK="$(docker inspect --format '{{range $name, $network := .NetworkSettings.Networks}}{{$name}}{{end}}' "$IPFS_CONTAINER")"
+
 if [[ "$BACKEND_MODE" == "container" ]]; then
   echo "Building backend container..."
   docker rm -f "$BACKEND_CONTAINER" >/dev/null 2>&1 || true
-  docker build --platform linux/amd64 -t lgtm-backend:local "$BACKEND_DIR"
-  docker run --detach --platform linux/amd64 \
+  docker build --platform "${BACKEND_DOCKER_PLATFORM:-linux/amd64}" -t lgtm-backend:local "$BACKEND_DIR"
+  BACKEND_ENV_ARGS=(--env "SERVER_PORT=$BACKEND_PORT")
+  if [[ -n "${BACKEND_ENV_FILE:-}" ]]; then
+    BACKEND_ENV_ARGS+=(--env-file "$BACKEND_ENV_FILE")
+  fi
+  if [[ -n "${WASM_EMXX+x}" ]]; then
+    BACKEND_ENV_ARGS+=(--env "WASM_EMXX=$WASM_EMXX")
+  fi
+  if [[ -n "${WASM_COMPILATION_TIMEOUT+x}" ]]; then
+    BACKEND_ENV_ARGS+=(--env "WASM_COMPILATION_TIMEOUT=$WASM_COMPILATION_TIMEOUT")
+  fi
+  if [[ -n "${WASM_EXECUTION_TIMEOUT+x}" ]]; then
+    BACKEND_ENV_ARGS+=(--env "WASM_EXECUTION_TIMEOUT=$WASM_EXECUTION_TIMEOUT")
+  fi
+  if [[ -n "${WASM_MEMORY_LIMIT+x}" ]]; then
+    BACKEND_ENV_ARGS+=(--env "WASM_MEMORY_LIMIT=$WASM_MEMORY_LIMIT")
+  fi
+  if [[ -n "${WASM_OUTPUT_LIMIT+x}" ]]; then
+    BACKEND_ENV_ARGS+=(--env "WASM_OUTPUT_LIMIT=$WASM_OUTPUT_LIMIT")
+  fi
+  if [[ -n "${SERVER_ADDRESS+x}" ]]; then
+    BACKEND_ENV_ARGS+=(--env "SERVER_ADDRESS=$SERVER_ADDRESS")
+  fi
+  if [[ -n "${SPRING_PROFILES_ACTIVE+x}" ]]; then
+    BACKEND_ENV_ARGS+=(--env "SPRING_PROFILES_ACTIVE=$SPRING_PROFILES_ACTIVE")
+  fi
+  if [[ -n "${JAVA_TOOL_OPTIONS+x}" ]]; then
+    BACKEND_ENV_ARGS+=(--env "JAVA_TOOL_OPTIONS=$JAVA_TOOL_OPTIONS")
+  fi
+  if [[ -n "${EM_CACHE+x}" ]]; then
+    BACKEND_ENV_ARGS+=(--env "EM_CACHE=$EM_CACHE")
+  fi
+  docker run --detach --platform "${BACKEND_DOCKER_PLATFORM:-linux/amd64}" \
     --name "$BACKEND_CONTAINER" \
-    --publish 8080:8080 \
+    --publish "$BACKEND_PORT:$BACKEND_PORT" \
+    "${BACKEND_ENV_ARGS[@]}" \
+    --env "SERVER_PORT=$BACKEND_PORT" \
     lgtm-backend:local >/dev/null
   STARTED_CONTAINERS+=("$BACKEND_CONTAINER")
   docker logs --follow "$BACKEND_CONTAINER" 2>&1 |
@@ -285,14 +329,37 @@ fi
 if [[ "$FRONTEND_MODE" == "container" ]]; then
   echo "Building frontend container..."
   docker rm -f "$FRONTEND_CONTAINER" >/dev/null 2>&1 || true
-  docker build \
-    --build-arg BACKEND_URL=http://host.docker.internal:8080 \
-    -t lgtm-frontend:local \
+  docker build -t lgtm-frontend:local \
     "$FRONTEND_DIR"
+  FRONTEND_ENV_ARGS=(--env "PORT=$FRONTEND_PORT")
+  if [[ -n "${FRONTEND_ENV_FILE:-}" ]]; then
+    FRONTEND_ENV_ARGS+=(--env-file "$FRONTEND_ENV_FILE")
+  fi
+  if [[ -n "${KUBO_API_TIMEOUT_MS+x}" ]]; then
+    FRONTEND_ENV_ARGS+=(--env "KUBO_API_TIMEOUT_MS=$KUBO_API_TIMEOUT_MS")
+  fi
+  if [[ -n "${MONACO_VS_URL+x}" ]]; then
+    FRONTEND_ENV_ARGS+=(--env "MONACO_VS_URL=$MONACO_VS_URL")
+  fi
+  if [[ -n "${BACKEND_URL+x}" ]]; then
+    FRONTEND_ENV_ARGS+=(--env "BACKEND_URL=$BACKEND_URL")
+  fi
+  if [[ -n "${KUBO_API_URL+x}" ]]; then
+    FRONTEND_ENV_ARGS+=(--env "KUBO_API_URL=$KUBO_API_URL")
+  fi
+  if [[ -n "${IPFS_GATEWAY_URL+x}" ]]; then
+    FRONTEND_ENV_ARGS+=(--env "IPFS_GATEWAY_URL=$IPFS_GATEWAY_URL")
+  fi
   docker run --detach \
     --name "$FRONTEND_CONTAINER" \
-    --publish 3000:3000 \
+    --publish "$FRONTEND_PORT:$FRONTEND_PORT" \
+    --network "$IPFS_NETWORK" \
     --add-host=host.docker.internal:host-gateway \
+    --env "BACKEND_URL=${BACKEND_URL:-http://host.docker.internal:$BACKEND_PORT}" \
+    --env "KUBO_API_URL=${KUBO_API_URL:-http://ipfs:5001}" \
+    --env "IPFS_GATEWAY_URL=${IPFS_GATEWAY_URL:-http://localhost:$GATEWAY_PORT}" \
+    "${FRONTEND_ENV_ARGS[@]}" \
+    --env "PORT=$FRONTEND_PORT" \
     lgtm-frontend:local >/dev/null
   STARTED_CONTAINERS+=("$FRONTEND_CONTAINER")
   docker logs --follow "$FRONTEND_CONTAINER" 2>&1 |
@@ -302,7 +369,9 @@ else
   echo "Starting frontend locally..."
   (
     cd "$FRONTEND_DIR"
-    export BACKEND_URL="${BACKEND_URL:-http://localhost:8080}"
+    export BACKEND_URL="${BACKEND_URL:-http://localhost:$BACKEND_PORT}"
+    export KUBO_API_URL="${KUBO_API_URL:-http://127.0.0.1:$RPC_PORT}"
+    export IPFS_GATEWAY_URL="${IPFS_GATEWAY_URL:-http://localhost:$GATEWAY_PORT}"
     exec npm run dev
   ) >"$FRONTEND_LOG" 2>&1 &
   PIDS+=("$!")
@@ -312,8 +381,9 @@ else
 fi
 
 echo ""
-echo "Frontend: http://localhost:3000"
-echo "Backend:  http://localhost:8080"
+echo "Frontend: http://localhost:$FRONTEND_PORT"
+echo "Backend:  http://localhost:$BACKEND_PORT"
+echo "IPFS:     ${IPFS_GATEWAY_URL:-http://localhost:$GATEWAY_PORT}"
 echo "Press Ctrl+C to stop the stack."
 print_log_headers
 

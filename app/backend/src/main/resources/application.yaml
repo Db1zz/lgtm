@@ -2,5 +2,21 @@ spring:
   application:
     name: lgtm-app
 
+# Each property can be overridden by the ENV variable shown. The wasm values match the defaults in WasmProperties.
+server:
+  # ENV: SERVER_PORT
+  port: 8080
+  # All network interfaces. ENV: SERVER_ADDRESS
+  address: 0.0.0.0
+
 wasm:
-  emxx: ${WASM_EMXX:em++}
+  # Emscripten C++ compiler. ENV: WASM_EMXX
+  emxx: em++
+  # ENV: WASM_COMPILATION_TIMEOUT
+  compilation-timeout: 60s
+  # Run time of a submitted program. ENV: WASM_EXECUTION_TIMEOUT
+  execution-timeout: 5s
+  # Memory of a submitted program. ENV: WASM_MEMORY_LIMIT
+  memory-limit: 10MB
+  # Size of stdout, and separately of stderr. ENV: WASM_OUTPUT_LIMIT
+  output-limit: 10KB

@@ -1,5 +1,7 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+See the [project configuration guide](../../README.md#configuration) and [environment example](.env.example) for the backend and IPFS settings.
+
 ## Getting Started
 
 First, run the development server:

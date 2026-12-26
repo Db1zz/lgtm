@@ -14,6 +14,34 @@
       "sourceType": "com.example.lgtmapp.properties.WasmProperties",
       "description": "Emscripten C++ compiler executable.",
       "defaultValue": "em++"
+    },
+    {
+      "name": "wasm.compilation-timeout",
+      "type": "java.time.Duration",
+      "sourceType": "com.example.lgtmapp.properties.WasmProperties",
+      "description": "Maximum time allowed for compilation.",
+      "defaultValue": "60s"
+    },
+    {
+      "name": "wasm.execution-timeout",
+      "type": "java.time.Duration",
+      "sourceType": "com.example.lgtmapp.properties.WasmProperties",
+      "description": "Maximum run time of a submitted program.",
+      "defaultValue": "5s"
+    },
+    {
+      "name": "wasm.memory-limit",
+      "type": "org.springframework.util.unit.DataSize",
+      "sourceType": "com.example.lgtmapp.properties.WasmProperties",
+      "description": "Maximum WebAssembly memory of a submitted program, rounded down to 64KB.",
+      "defaultValue": "10MB"
+    },
+    {
+      "name": "wasm.output-limit",
+      "type": "org.springframework.util.unit.DataSize",
+      "sourceType": "com.example.lgtmapp.properties.WasmProperties",
+      "description": "Maximum size of stdout, and separately of stderr.",
+      "defaultValue": "10KB"
     }
   ]
 }
