@@ -45,6 +45,9 @@ public class WasmCompilationService {
             try (final var channel = FileChannel.open(root.resolve(".lock"),
                     StandardOpenOption.CREATE, StandardOpenOption.WRITE);
                  final var lock = channel.lock()) {
+                if (!lock.isValid() || lock.isShared()) {
+                    throw new IllegalStateException("The compiler job lock is not held exclusively.");
+                }
                 final var job = Files.createTempDirectory(root, "job-");
                 try {
                     Files.writeString(job.resolve("input.cpp"), sourceCode, StandardCharsets.UTF_8);

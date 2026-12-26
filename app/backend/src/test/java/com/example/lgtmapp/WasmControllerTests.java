@@ -128,7 +128,7 @@ class WasmControllerTests {
 
         mvc.perform(post("/api/code/execute").session(session).param("uploadToIpfs", "false")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"langType\":\"C++\",\"body\":\"code\"}"))
-                .andExpect(status().isUnprocessableEntity())
+                .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.code").value("TIME_LIMIT_EXCEEDED"))
                 .andExpect(jsonPath("$.output").value("partial"))
                 .andExpect(jsonPath("$.stderr").value("diagnostic"));
