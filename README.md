@@ -158,8 +158,8 @@ To evaluate dependencies and show exactly why components would run locally or in
 
 The backend runs locally when JDK 25 or newer and the Maven wrapper are available;
 otherwise it runs in a container on the private IPFS network. Compilation uses the isolated
-compiler container in both cases. The frontend runs locally when Node 26
-and dependencies are available, or in a container otherwise. When only the frontend is containerized,
+compiler container in both cases; Emscripten is not installed in the backend image. The frontend
+runs locally when Node 26 and dependencies are available, or in a container otherwise. When only the frontend is containerized,
 the local backend listens on all interfaces by default so the container can reach it; use this
 development setup only on a trusted machine.
 
@@ -180,5 +180,11 @@ By default the gateway listens locally on port 8081; swarm TCP and UDP port 4001
 The account integration tests run only when `ACCOUNT_TEST_DATABASE_URL` points to a dedicated disposable PostgreSQL database. Supply the test database credentials and synthetic Keycloak secrets through the environment; never point them at production data. The optional `IPFS_TEST_API_URL` test publishes synthetic content to a dedicated test node and removes its pin afterward.
 Run `bash infra/local-config.test.sh` to test local credential generation and guest-only defaults.
 After a frontend production build, run `node --test app/frontend/tests/runtime-config.test.mjs` to verify runtime configuration against local mock services.
+
+On a published release, the backend workflow publishes `ghcr.io/<owner>/lgtm-compiler` for
+`linux/amd64` and `linux/arm64` when the compiler Dockerfile, worker, or backend Docker build
+ignore file differs from the preceding release tag. The new image receives the release tag and
+`latest`; unchanged releases do not receive a new compiler image tag. Manual workflow runs do
+not publish the compiler image.
 
 If Docker is stopped, the script starts Docker Desktop or the available Docker runtime. If Docker is missing or cannot be started, the script exits with an error.

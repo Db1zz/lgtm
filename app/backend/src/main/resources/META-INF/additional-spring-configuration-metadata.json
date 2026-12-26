@@ -18,7 +18,7 @@
       "name": "wasm.emxx",
       "type": "java.lang.String",
       "sourceType": "com.example.lgtmapp.properties.WasmProperties",
-      "description": "Emscripten C++ compiler executable.",
+      "description": "Emscripten C++ compiler executable for macOS native mode.",
       "defaultValue": "em++"
     },
     {

@@ -379,9 +379,6 @@ if [[ "$BACKEND_MODE" == "container" ]]; then
   if [[ -n "${AUTH_COOKIE_SECURE+x}" ]]; then
     BACKEND_ENV_ARGS+=(--env "AUTH_COOKIE_SECURE=$AUTH_COOKIE_SECURE")
   fi
-  if [[ -n "${WASM_EMXX+x}" ]]; then
-    BACKEND_ENV_ARGS+=(--env "WASM_EMXX=$WASM_EMXX")
-  fi
   if [[ -n "${WASM_COMPILATION_TIMEOUT+x}" ]]; then
     BACKEND_ENV_ARGS+=(--env "WASM_COMPILATION_TIMEOUT=$WASM_COMPILATION_TIMEOUT")
   fi
@@ -402,9 +399,6 @@ if [[ "$BACKEND_MODE" == "container" ]]; then
   fi
   if [[ -n "${JAVA_TOOL_OPTIONS+x}" ]]; then
     BACKEND_ENV_ARGS+=(--env "JAVA_TOOL_OPTIONS=$JAVA_TOOL_OPTIONS")
-  fi
-  if [[ -n "${EM_CACHE+x}" ]]; then
-    BACKEND_ENV_ARGS+=(--env "EM_CACHE=$EM_CACHE")
   fi
   if [[ -n "${IPFS_API_TIMEOUT+x}" ]]; then
     BACKEND_ENV_ARGS+=(--env "IPFS_API_TIMEOUT=$IPFS_API_TIMEOUT")

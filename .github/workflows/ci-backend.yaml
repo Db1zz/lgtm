@@ -57,6 +57,40 @@ jobs:
         working-directory: app/backend
         run: ./mvnw verify
 
+      - name: Detect compiler image changes
+        id: compiler_changes
+        if: github.event_name == 'release' && github.event.action == 'published'
+        shell: bash
+        run: |
+          parents=$(git rev-list --parents -n 1 HEAD)
+          previous=""
+          if [[ "$parents" == *" "* ]]; then
+            parent=$(git rev-parse HEAD^)
+            tags=$(git tag --merged "$parent" --list '[0-9]*.[0-9]*.[0-9]*')
+            if [[ -n "$tags" ]]; then
+              previous=$(git describe --tags --abbrev=0 --match '[0-9]*.[0-9]*.[0-9]*' "$parent")
+            fi
+          fi
+
+          changed=true
+          if [[ -n "$previous" ]]; then
+            if git diff --quiet "$previous" HEAD -- \
+                app/backend/Compiler.Dockerfile app/backend/compiler-worker.py app/backend/.dockerignore; then
+              changed=false
+            else
+              status=$?
+              if [[ "$status" -ne 1 ]]; then
+                exit "$status"
+              fi
+            fi
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+          echo "Compiler image changed since ${previous:-the first release}: $changed"
+
+      - name: Set up QEMU
+        if: steps.compiler_changes.outputs.changed == 'true'
+        uses: docker/setup-qemu-action@v3
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -93,6 +127,53 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Set compiler image reference
+        if: steps.compiler_changes.outputs.changed == 'true'
+        id: compiler_image
+        shell: bash
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          echo "repository=ghcr.io/${owner}/lgtm-compiler" >> "$GITHUB_OUTPUT"
+
+      - name: Extract compiler image metadata
+        if: steps.compiler_changes.outputs.changed == 'true'
+        id: compiler_meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.compiler_image.outputs.repository }}
+          tags: |
+            type=raw,value=latest
+            type=raw,value=${{ steps.image_tag.outputs.tag }}
+
+      - name: Build and push compiler image
+        if: steps.compiler_changes.outputs.changed == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: app/backend
+          file: app/backend/Compiler.Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.compiler_meta.outputs.tags }}
+          labels: ${{ steps.compiler_meta.outputs.labels }}
+          cache-from: type=gha,scope=compiler
+          cache-to: type=gha,mode=max,scope=compiler
+
+      - name: Write compiler image details
+        if: steps.compiler_changes.outputs.changed == 'true'
+        shell: bash
+        env:
+          IMAGE_REPOSITORY: ${{ steps.compiler_image.outputs.repository }}
+          RELEASE_TAG: ${{ steps.image_tag.outputs.tag }}
+        run: |
+          {
+            echo "## Compiler image"
+            echo ""
+            echo "- \`${IMAGE_REPOSITORY}:latest\`"
+            echo "- \`${IMAGE_REPOSITORY}:${RELEASE_TAG}\`"
+            echo ""
+            echo "Platforms: \`linux/amd64\`, \`linux/arm64\`."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Write image details
         shell: bash

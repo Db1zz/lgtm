@@ -19,7 +19,7 @@ server:
   address: 0.0.0.0
 
 wasm:
-  # Emscripten C++ compiler. ENV: WASM_EMXX
+  # Emscripten C++ compiler for macOS native mode. ENV: WASM_EMXX
   emxx: em++
   # ENV: WASM_COMPILATION_TIMEOUT
   compilation-timeout: 60s
