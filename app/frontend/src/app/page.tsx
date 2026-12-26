@@ -3,7 +3,9 @@
 import Editor, { loader, type Monaco, type OnMount } from "@monaco-editor/react";
 import type { editor as MonacoEditor, IPosition } from "monaco-editor";
 import Image from "next/image";
+import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { AccountControls, useAccount } from "./account-context";
 
 const EXAMPLE_CODE = `#include <iostream>
 #include <vector>
@@ -93,17 +95,19 @@ async function writeClipboard(text: string) {
 }
 
 export default function Home() {
+  const { request } = useAccount();
   const [code, setCode] = useState(EXAMPLE_CODE);
   const [output, setOutput] = useState("");
   const [error, setError] = useState("");
   const [running, setRunning] = useState(false);
+  const [loadingShared, setLoadingShared] = useState(false);
+  const [uploadToIpfs, setUploadToIpfs] = useState(true);
   const [shareUrl, setShareUrl] = useState("");
-  const [sharing, setSharing] = useState(false);
   const [shareError, setShareError] = useState("");
   const [hasResult, setHasResult] = useState(false);
   const [editorReady, setEditorReady] = useState(false);
   const [editorError, setEditorError] = useState("");
-  const [copied, setCopied] = useState<Panel | null>(null);
+  const [copied, setCopied] = useState<Panel | "share" | null>(null);
   const [clipboardNotice, setClipboardNotice] = useState<{ panel: Panel; message: string } | null>(null);
   const [pasteMenuOpen, setPasteMenuOpen] = useState(false);
   const pasteControlRef = useRef<HTMLDivElement | null>(null);
@@ -405,8 +409,40 @@ export default function Home() {
     if (!window.location.hash) return;
 
     const params = new URLSearchParams(window.location.hash.slice(1));
+    const sharedId = params.get("share");
     const sharedCode = params.get("code");
     const sharedOutput = params.get("output");
+
+    if (sharedId) {
+      const controller = new AbortController();
+      const frame = window.requestAnimationFrame(() => {
+        setLoadingShared(true);
+        void fetch(`/api/code/shares/${encodeURIComponent(sharedId)}`, { signal: controller.signal })
+          .then(async (response) => {
+            if (!response.ok) throw new Error("Could not load the shared snippet.");
+            return await response.json() as { code: string; output: string; gatewayUrl: string };
+          })
+          .then((snippet) => {
+            setCode(snippet.code);
+            editorRef.current?.setValue(snippet.code);
+            setOutput(snippet.output);
+            setShareUrl(snippet.gatewayUrl);
+            setHasResult(true);
+          })
+          .catch((caught: unknown) => {
+            if (!controller.signal.aborted) {
+              setError(caught instanceof Error ? caught.message : "Could not load the shared snippet.");
+            }
+          })
+          .finally(() => {
+            if (!controller.signal.aborted) setLoadingShared(false);
+          });
+      });
+      return () => {
+        window.cancelAnimationFrame(frame);
+        controller.abort();
+      };
+    }
 
     const frame = window.requestAnimationFrame(() => {
       if (sharedCode) {
@@ -457,6 +493,7 @@ export default function Home() {
   async function runCode() {
     setRunning(true);
     setError("");
+    setCopied(null);
     setClipboardNotice(null);
     setShareError("");
     setHasResult(false);
@@ -470,7 +507,7 @@ export default function Home() {
     }
 
     try {
-      const response = await fetch("/api/code/execute", {
+      const response = await request(`/api/code/execute?uploadToIpfs=${uploadToIpfs}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ langType: "C++", body: code }),
@@ -487,30 +524,15 @@ export default function Home() {
       if (model) {
         monacoRef.current?.editor.setModelMarkers(model, "lgtm-cpp-compiler", []);
       }
-      setOutput(text);
+      const result = JSON.parse(text) as {
+        output: string;
+        gatewayUrl: string | null;
+        ipfsError: string | null;
+      };
+      setOutput(result.output);
       setHasResult(true);
-      setRunning(false);
-      setSharing(true);
-      try {
-        const ipfsResponse = await fetch("/api/share", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ code, output: text }),
-        });
-        const result: { gatewayUrl?: string; error?: string } = await ipfsResponse.json();
-        if (!ipfsResponse.ok || !result.gatewayUrl) {
-          throw new Error(result.error || "Could not upload the execution to IPFS.");
-        }
-        setShareUrl(result.gatewayUrl);
-      } catch (caughtError) {
-        setShareError(
-          caughtError instanceof Error
-            ? caughtError.message
-            : "Could not upload the execution to IPFS."
-        );
-      } finally {
-        setSharing(false);
-      }
+      setShareUrl(result.gatewayUrl ?? "");
+      setShareError(result.ipfsError ?? "");
     } catch (caughtError) {
       const message =
         caughtError instanceof Error
@@ -524,9 +546,11 @@ export default function Home() {
   }
 
   async function shareResult() {
+    setCopied(null);
     try {
       await writeClipboard(shareUrl);
       setShareError("");
+      setCopied("share");
     } catch {
       setShareError("Could not copy the IPFS link. You can copy it below.");
     }
@@ -617,16 +641,31 @@ export default function Home() {
           </div>
         </div>
         <div className="run-controls">
-          <button
-            className="run-button"
-            type="button"
-            onClick={runCode}
-            disabled={!editorReady || running || sharing}
-          >
-            {running ? <span className="spinner" aria-hidden="true" /> : null}
-            {running ? "Running…" : "Run"}
-          </button>
-          <span>Successful runs are public on IPFS.</span>
+          <AccountControls />
+          <div className="run-actions">
+            <Link className="panel-button" href="/history">Share history</Link>
+            <button
+              className="panel-button ipfs-toggle"
+              type="button"
+              aria-label="Code sharing"
+              aria-pressed={uploadToIpfs}
+              onClick={() => setUploadToIpfs((enabled) => !enabled)}
+              disabled={running}
+            >
+              Code sharing: {uploadToIpfs ? "On" : "Off"}
+            </button>
+            <button
+              className="run-button"
+              type="button"
+              onClick={runCode}
+              disabled={!editorReady || running || loadingShared}
+            >
+              {running ? <span className="spinner" aria-hidden="true" /> : null}
+              {running ? "Running…" : "Run"}
+            </button>
+          </div>
+          <span>{loadingShared ? "Loading shared snippet…" : uploadToIpfs
+            ? "Successful runs are public on IPFS." : "IPFS upload is off."}</span>
         </div>
       </header>
 
@@ -753,6 +792,7 @@ export default function Home() {
             onMount={handleEditorMount}
             options={{
               fontSize: 14,
+              readOnly: loadingShared,
               fontFamily: "var(--font-geist-mono)",
               minimap: { enabled: true, maxColumn: 80, scale: 1 },
               padding: { top: 18 },
@@ -793,20 +833,21 @@ export default function Home() {
                 <button
                   className="panel-button copy-button"
                   type="button"
-                  aria-label="Copy output"
+                  aria-label={copied === "output" ? "Output copied" : "Copy output"}
+                  aria-live="polite"
                   onClick={() => copyContents("output", outputText)}
                 >
-                  {copied === "output" ? "Copied ✓" : "Copy"}
+                  {copied === "output" ? "Output copied ✓" : "Copy"}
                 </button>
               ) : null}
               {shareUrl ? (
                 <button
-                  className="panel-button"
+                  className="panel-button copy-button"
                   type="button"
+                  aria-live="polite"
                   onClick={shareResult}
-                  disabled={sharing}
                 >
-                  {sharing ? "Sharing…" : "Share"}
+                  {copied === "share" ? "Link copied ✓" : "Share"}
                 </button>
               ) : null}
             </div>
@@ -838,7 +879,6 @@ export default function Home() {
             )}
           </div>
 
-          {sharing ? <p className="share-status" role="status">Publishing to IPFS…</p> : null}
           {shareError ? <p className="share-status share-error" role="alert">{shareError}</p> : null}
           {shareUrl ? (
             <>

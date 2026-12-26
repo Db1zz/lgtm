@@ -71,8 +71,8 @@ button { cursor: pointer; }
 }
 
 .topbar {
-  height: 96px;
-  padding: 0 32px;
+  min-height: 96px;
+  padding: 8px 32px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -125,6 +125,19 @@ button { cursor: pointer; }
   text-align: right;
   color: #d9ccd0;
   font-size: 11px;
+}
+
+.run-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ipfs-toggle[aria-pressed="true"] {
+  border-color: #cf2f47;
+  color: #fff;
 }
 
 .run-button {
@@ -346,6 +359,7 @@ button { cursor: pointer; }
     linear-gradient(135deg, rgba(208, 48, 73, 0.12), transparent),
     url("/crimson-manga-bg.png") 72% 54% / 180px;
   font-size: 12px;
+  text-decoration: none;
 }
 
 .output-panel {
@@ -458,13 +472,204 @@ button { cursor: pointer; }
   color: #ff9e9e;
 }
 
-/* Keeps the header from shifting while the label reads "Copied ✓". */
 .copy-button {
   min-width: 84px;
 }
 
 .editor-panel .copy-button {
   min-width: 102px;
+}
+
+.account-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.account-controls a {
+  color: #ecced3;
+}
+
+.account-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  overflow: auto;
+  background: rgba(0, 0, 0, 0.8);
+}
+
+.account-dialog {
+  width: min(100%, 440px);
+  border: 1px solid #842b3c;
+  border-radius: 10px;
+  padding: 24px;
+  background: #100b10;
+  box-shadow: 0 18px 50px #000;
+}
+
+.account-dialog p,
+.history-content > p {
+  color: #d9ccd0;
+}
+
+.account-dialog form,
+.account-dialog label {
+  display: grid;
+  gap: 8px;
+}
+
+.account-dialog form {
+  margin-top: 20px;
+}
+
+.account-dialog small,
+.history-hint {
+  color: #aa969b;
+}
+
+.account-dialog input,
+.history-filters input,
+.history-filters select {
+  min-width: 0;
+  border: 1px solid #73404b;
+  border-radius: 4px;
+  padding: 7px;
+  color: #f4eef0;
+  background: #181117;
+}
+
+.account-name-row {
+  display: flex;
+  gap: 8px;
+}
+
+.account-name-row input {
+  flex: 1;
+}
+
+.account-google {
+  display: inline-flex;
+  justify-self: start;
+  border: 0;
+  border-radius: 4px;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.account-google img {
+  display: block;
+}
+
+.account-google:focus-visible {
+  outline: 2px solid #4285f4;
+  outline-offset: 2px;
+}
+
+.account-google:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.account-notice {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  z-index: 10;
+  padding: 10px;
+  color: #ff9e9e;
+  background: #281319;
+}
+
+.history-content {
+  position: relative;
+  width: min(1200px, calc(100% - 48px));
+  margin: 24px auto;
+  flex: 1;
+}
+
+.history-view,
+.history-pagination,
+.history-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+}
+
+.history-view button[aria-pressed="true"] {
+  border-color: #e55068;
+  color: white;
+  background-color: #6b1830;
+}
+
+.history-filters {
+  margin-top: 20px;
+}
+
+.history-filters label {
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+  color: #d9ccd0;
+}
+
+.history-list {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.history-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid rgba(156, 31, 52, 0.34);
+  border-radius: 6px;
+  background: #140d12;
+}
+
+.history-list li div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.history-list code {
+  overflow-wrap: anywhere;
+}
+
+.history-list span {
+  color: #aa969b;
+  font-size: 12px;
+}
+
+.history-pagination {
+  align-items: center;
+  margin: 20px 0;
+}
+
+.history-preview {
+  margin: 24px 0;
+}
+
+.history-preview pre {
+  max-height: 360px;
+  overflow: auto;
+  padding: 16px;
+  background: #100c10;
+  border: 1px solid #61303a;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* The buttons move to a second line, together, when the panel is narrow. */
@@ -495,7 +700,7 @@ button { cursor: pointer; }
 }
 
 @media (max-width: 800px) {
-  .topbar { height: 82px; padding: 0 16px; }
+  .topbar { min-height: 82px; padding: 8px 16px; flex-wrap: wrap; gap: 8px; }
   .brand { gap: 8px; }
   .brand-logo { width: 92px; height: 62px; }
   .topbar h1 { font-size: 17px; }
@@ -510,6 +715,7 @@ button { cursor: pointer; }
 }
 
 @media (max-width: 480px) {
+  .run-controls { margin-left: auto; }
   .panel-header { padding-inline: 10px; }
   .function-browser { max-width: 120px; }
   .panel-button kbd { display: none; }
