@@ -1,0 +1,7 @@
+services:
+  ipfs:
+    ports:
+      - "127.0.0.1:${IPFS_API_PORT:-5001}:5001"
+  postgres:
+    ports:
+      - "127.0.0.1:${DATABASE_PORT:-5432}:5432"

@@ -19,7 +19,7 @@ Debian arm64 image: https://cdimage.debian.org/debian-cd/current/arm64/iso-cd/
 - []  Compile code to WebAssembly (WASM)
 - []  Execute WASM in a WASI runtime
 - []  Capture execution output
-- [x] Upload code and output to IPFS (via the frontend's server-side API)
+- [x] Upload code and output to IPFS
 - []  Return results to frontend
 
 ## Security
@@ -39,16 +39,73 @@ TODO
 
 ## Configuration
 
+### Accounts and Google sign-in
+
+The backend uses PostgreSQL for accounts, sessions and snippet history, and Keycloak to federate
+Google sign-in. Start the local stack with `./run-local-stack.sh`. It generates and reuses local
+database and Keycloak credentials in the ignored `.env.local-stack` file (permissions `0600`).
+Creating this file requires OpenSSL. The launcher generates each database password and Keycloak
+client secret independently with `openssl rand -hex 32` (32 random bytes, encoded as 64 hex characters).
+If the file is deleted, the launcher generates new credentials and resets the local application and
+Keycloak databases to match. **This deletes local accounts, sessions and snippet history**; IPFS
+data is retained. Back up the credential file and Compose volumes together if that data matters.
+Environment variables override the generated values; keep supplying the same overrides on later runs.
+
+The local launcher requires Google OAuth credentials. Create a Google OAuth **web application**,
+configure its consent screen and test users as necessary, and add this authorized redirect URI:
+
+```
+http://localhost:8082/realms/lgtm/broker/google/endpoint
+```
+
+Create a Git-ignored `.env.google` in the repository root with `GOOGLE_CLIENT_ID` and
+`GOOGLE_CLIENT_SECRET` shell assignments, and restrict it with `chmod 600 .env.google`. The
+launcher loads this file automatically and reports missing credentials before starting services.
+The backend updates the Keycloak Google provider on startup, including when enabling sign-in after
+an earlier guest-only run. Never commit credentials or put them in `NEXT_PUBLIC_*` variables.
+The Google sign-in button image is loaded from Google's developer site and requires network access.
+
+Open `http://localhost:3000`. If changing the public frontend or Keycloak URLs, also update the
+Google redirect URI to `<AUTH_KEYCLOAK_PUBLIC_URL>/realms/lgtm/broker/google/endpoint`.
+The launcher fixes the local Keycloak port at `8082` by default; export `KEYCLOAK_PORT` to change it.
+Its public URL defaults to `http://localhost:<KEYCLOAK_PORT>` and can be overridden separately
+with `AUTH_KEYCLOAK_PUBLIC_URL`.
+Keycloak imports [the realm](infra/keycloak/lgtm-realm.json) only on first initialization of its
+database. Existing realms created before provider synchronization must grant the `lgtm-cleaner`
+service account the `realm-management` role `manage-identity-providers`; realm-file changes do
+not update existing realms. Existing databases and realms must also retain their original
+passwords and client secrets: export those values when first switching to this launcher.
+
+Guests choose a validated name or generate a suggestion. Their account expires after two hours
+without activity; their unexpired snippets transfer when they sign in with Google. Registered
+accounts are deleted after 365 days without signing in; sign-in dates are recorded at most once
+per UTC day. Expiration is checked periodically and may be delayed if Keycloak is unavailable.
+All snippets are public, including after an account expires; deleted owners become anonymous.
+IPFS does not enforce private access. Never publish secrets or sensitive code.
+
+The history page shows owned or all public snippets, with owned entries first in the public view.
+It supports date and CID filters, sorting, pagination and loading a snippet into the editor.
+Existing compatible IPFS pins are imported anonymously with unknown dates; date filters exclude
+them. Import checks the node periodically when history is requested and can take time on a node
+with many pins. Shared source and output files are limited to 10 MiB each.
+
+The supplied Keycloak `start-dev` configuration is **local development only**, not a production
+deployment. Production needs HTTPS, secure cookies, suitable Keycloak and proxy
+configuration, and independently managed secrets. For local backend development, Kubo RPC and
+PostgreSQL are published only on host loopback. Kubo RPC is unauthenticated and any local process
+can access it; never expose it publicly. Container-mode Kubo RPC remains on the private network.
+
 All service URLs are read server-side at runtime, so the same frontend build can be used in different environments. Next.js loads `app/frontend/.env.local` for local development; see [the frontend example](app/frontend/.env.example). OS environment variables take precedence. `PORT` must be set in the process environment before starting Next.js, not in `.env.local`.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `PORT` | `3000` | Next.js listening port and launcher host port. |
-| `BACKEND_URL` | `http://localhost:8080` | Backend origin or base URL used by the server-side `/api/code/*` proxy. The launcher defaults to `http://host.docker.internal:<SERVER_PORT>` for a containerized frontend. |
-| `KUBO_API_URL` | `http://127.0.0.1:5001` | Server-side Kubo RPC origin. The launcher uses `http://ipfs:5001` for a containerized frontend. Never expose RPC publicly. |
-| `KUBO_API_TIMEOUT_MS` | `30000` | IPFS upload timeout in milliseconds, a positive integer. |
-| `IPFS_GATEWAY_URL` | `http://localhost:8081` | Browser-accessible gateway base URL. For the required deployment, set `http://ipfs.lgtm.local` and route that hostname to the gateway. This URL is sent to browsers. |
+| `BACKEND_URL` | `http://localhost:8080` | Backend origin used by the server-side API proxy. The launcher uses the backend container's network address for a containerized frontend. |
 | `MONACO_VS_URL` | `https://cdn.jsdelivr.net/npm/monaco-editor@0.55.1/min/vs` | Browser-accessible base URL for Monaco's `vs` assets. Set it to an internally hosted, compatible Monaco asset directory for offline environments. This URL is sent to browsers and must not contain credentials. |
+| `IPFS_API_URL` | `http://127.0.0.1:5001` | Kubo RPC origin used by the backend. The launcher uses loopback for a local backend and `http://ipfs:5001` for a containerized backend. Never expose RPC publicly. |
+| `IPFS_API_PORT`, `DATABASE_PORT` | `5001`, `5432` | Loopback host ports for Kubo RPC and PostgreSQL when the backend runs locally. |
+| `IPFS_API_TIMEOUT` | `10s` | Spring Boot duration allowed for an IPFS upload. |
+| `IPFS_GATEWAY_URL` | `http://localhost:8081` | Browser-accessible gateway base URL, used by the backend to build links. For the required deployment, set `http://ipfs.lgtm.local` and route that hostname to the gateway. This URL is sent to browsers. |
 | `SERVER_PORT` | `8080` | Spring Boot listening port and launcher host port. Other standard Spring Boot environment variables, such as `SERVER_ADDRESS`, also work. |
 | `WASM_EMXX` | `em++` locally; Emscripten image path in the backend container | Emscripten C++ compiler executable or path. Paths supplied for containers must exist inside the container. |
 | `WASM_COMPILATION_TIMEOUT` | `60s` | Spring Boot duration for the compiler timeout, e.g. `500ms` or `2m`. Must be at least `1ms`. |
@@ -56,22 +113,25 @@ All service URLs are read server-side at runtime, so the same frontend build can
 | `WASM_MEMORY_LIMIT` | `10MB` | Maximum WebAssembly memory of a submitted program (code data, stack and heap), rounded down to 64KB. Between `64KB` and `2GB`; very small values leave no room for the C++ standard library. |
 | `WASM_OUTPUT_LIMIT` | `10KB` | Maximum size of stdout, and separately of stderr (`1KB` is 1024 bytes). |
 | `JAVA_TOOL_OPTIONS` | JVM default locally; `-XX:MaxRAMPercentage=75` in the backend image | JVM options; for example, `-Djava.io.tmpdir=/writable/path` changes where temporary WASM files are created. |
+| `KEYCLOAK_PORT` | `8082` | Local browser-facing Keycloak port. |
+| `AUTH_FRONTEND_URL` | `http://localhost:3000` | Browser-facing frontend origin used for OAuth redirects. |
+| `AUTH_KEYCLOAK_PUBLIC_URL` | `http://localhost:8082` | Browser-facing Keycloak origin. |
+| `AUTH_KEYCLOAK_INTERNAL_URL` | `http://keycloak:8080` | Keycloak origin reachable by the backend container. A local backend uses `http://127.0.0.1:<KEYCLOAK_PORT>`. |
+| `AUTH_COOKIE_SECURE` | `true` | Requires HTTPS for session cookies. The local launcher defaults it to `false` only for `http://localhost` or `http://127.0.0.1`; an explicit override takes precedence. |
+| `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD` | Compose PostgreSQL, user `lgtm`, no default password | Backend PostgreSQL connection. A local backend uses `jdbc:postgresql://127.0.0.1:<DATABASE_PORT>/lgtm`. |
 
-Spring Boot binds `WASM_EMXX` and `WASM_COMPILATION_TIMEOUT` to `wasm.emxx` and `wasm.compilation-timeout`. No service credentials are currently required; do not put secrets in `NEXT_PUBLIC_*` variables or commit them to the repository.
+Spring Boot binds `WASM_EMXX` and `WASM_COMPILATION_TIMEOUT` to `wasm.emxx` and `wasm.compilation-timeout`. Do not put secrets in `NEXT_PUBLIC_*` variables or commit them to the repository.
 
-Docker Compose also accepts `IPFS_IMAGE` (default `ipfs/kubo:v0.35.0`), `IPFS_SWARM_PORT` (`4001`), `IPFS_RPC_BIND_ADDRESS` (`127.0.0.1`), `IPFS_RPC_PORT` (`5001`), `IPFS_GATEWAY_BIND_ADDRESS` (`127.0.0.1`), `IPFS_GATEWAY_PORT` (`8081`), and `LGTM_DOCKER_NETWORK` (`lgtm-local`). These are host-side settings; internal container ports remain unchanged. Changing the externally exposed swarm port may require appropriate Kubo announce/NAT configuration for public reachability.
+Docker Compose also accepts `IPFS_IMAGE` (default `ipfs/kubo:v0.35.0`), `IPFS_SWARM_PORT` (`4001`), `IPFS_GATEWAY_BIND_ADDRESS` (`127.0.0.1`), `IPFS_GATEWAY_PORT` (`8081`), and `LGTM_DOCKER_NETWORK` (`lgtm-local`). Changing the externally exposed swarm port may require appropriate Kubo announce/NAT configuration for public reachability.
 
-For the launcher, copy the [root example](.env.example) to `.env` and export its values in your shell before starting:
+The [root example](.env.example) lists optional environment overrides. Export any overrides before
+launching; the launcher discovers Compose's gateway port and network. `BACKEND_DOCKER_PLATFORM`
+overrides its backend container platform (default `linux/amd64`). `FRONTEND_ENV_FILE` and
+`BACKEND_ENV_FILE` can provide additional container settings; setting it selects the container backend.
+Set `PORT` and `SERVER_PORT` in the
+launcher environment so host port mappings match.
 
-```bash
-set -a
-source .env
-set +a
-```
-
-Compose reads the root `.env` itself, but Spring Boot and the launcher do not. The launcher discovers Compose's actual RPC and gateway ports and network. `BACKEND_DOCKER_PLATFORM` overrides its backend container platform (default `linux/amd64`). When a frontend or backend runs in a container, `FRONTEND_ENV_FILE` or `BACKEND_ENV_FILE` may point to a Docker-compatible env file for additional settings. The launcher forwards the listed frontend variables and `WASM_EMXX`, `WASM_COMPILATION_TIMEOUT`, `WASM_EXECUTION_TIMEOUT`, `WASM_MEMORY_LIMIT`, `WASM_OUTPUT_LIMIT`, `SERVER_ADDRESS`, `SPRING_PROFILES_ACTIVE`, `JAVA_TOOL_OPTIONS`, and `EM_CACHE` from the shell; use the corresponding env file for other container settings. These explicitly exported variables take precedence over env-file values. Set `PORT` and `SERVER_PORT` in the launcher environment rather than only in these files so the host port mappings match.
-
-Successful executions are automatically published as a pinned IPFS directory containing `main.cpp` and `output.txt`. The link below the output points to that directory; the Share button copies it. Publishing can make code and output public. If IPFS is unavailable, the output remains visible and the publishing error is shown instead of a non-IPFS fallback.
+IPFS upload is enabled by default and can be turned off with the Code sharing toggle before running. The backend accepts `uploadToIpfs=true` or `false` as a query parameter on `/api/code/execute` (omitting it defaults to `true`). When enabled, successful executions are published as pinned IPFS directories containing `main.cpp` and `output.txt`; publishing can make both public. The response contains `output`, `cid`, `gatewayUrl` and `ipfsError`. The Share button copies the link and confirms the copy. When upload is disabled, all three IPFS fields are null; if an upload fails, the output is still returned and `ipfsError` describes the problem.
 
 The Kubo repository is stored in the Compose `ipfs-data` volume. Pinning keeps content on this node but does not guarantee permanent availability: the node must remain online and reachable, or another node must pin the content. Verify public availability on another device or network through a public gateway using the same CID. NAT, firewall settings, or Docker networking can prevent peer connectivity.
 
@@ -89,18 +149,22 @@ To evaluate dependencies and show exactly why components would run locally or in
 ./run-local-stack.sh --check
 ```
 
-The script runs the frontend and backend locally when Java 25, Node 26, dependencies, and Emscripten are available. It uses containers for either component that cannot run locally.
+The backend runs locally when JDK 25 or newer, the Maven wrapper, and Emscripten are available;
+otherwise it runs in a container on the private IPFS network. The frontend runs locally when Node 26
+and dependencies are available, or in a container otherwise. When only the frontend is containerized,
+the local backend listens on all interfaces by default so the container can reach it; use this
+development setup only on a trusted machine.
 
-Docker and Docker Compose are required for IPFS. The launcher starts Kubo with `docker compose up -d ipfs`; it leaves Kubo running on exit so pinned content stays available. To start or stop it separately:
+Docker and Docker Compose are required. The launcher starts Kubo, PostgreSQL and Keycloak. Pressing Ctrl+C stops their Compose containers without removing them or their data in the `ipfs-data`, `postgres-data`, and `keycloak-db-data` volumes. To stop the infrastructure manually:
 
 ```bash
-docker compose up -d ipfs
-docker compose stop ipfs
+docker compose stop ipfs postgres keycloak keycloak-db
 ```
 
-By default the gateway listens locally on port 8081 and the RPC API on loopback port 5001; swarm TCP and UDP port 4001 are exposed for peer connectivity. For a containerized frontend started outside the launcher, connect it to the Compose network and set `KUBO_API_URL=http://ipfs:5001` and `BACKEND_URL` to an address reachable from the container.
+By default the gateway listens locally on port 8081; swarm TCP and UDP port 4001 are exposed for peer connectivity. The local-backend Compose override binds Kubo RPC and PostgreSQL to host loopback only; the base Compose configuration does not publish either port.
 
-With the frontend and Kubo running, `node --test app/frontend/tests/ipfs.test.mjs` verifies an upload using synthetic public test content and removes its pin afterward.
+The account integration tests run only when `ACCOUNT_TEST_DATABASE_URL` points to a dedicated disposable PostgreSQL database. Supply the test database credentials and synthetic Keycloak secrets through the environment; never point them at production data. The optional `IPFS_TEST_API_URL` test publishes synthetic content to a dedicated test node and removes its pin afterward.
+Run `bash infra/local-config.test.sh` to test local credential generation and guest-only defaults.
 After a frontend production build, run `node --test app/frontend/tests/runtime-config.test.mjs` to verify runtime configuration against local mock services.
 
 If Docker is stopped, the script starts Docker Desktop or the available Docker runtime. If Docker is missing or cannot be started, the script exits with an error.

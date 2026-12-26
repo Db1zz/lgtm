@@ -26,6 +26,7 @@ replay_pid*
 !.env.example
 
 # Logs and temporary files
+.test-artifacts/
 *.log
 *.tmp
 *.swp

@@ -11,6 +11,7 @@ FRONTEND_CONTAINER="lgtm-frontend-local"
 PIDS=()
 STARTED_CONTAINERS=()
 CHECK_ONLY=false
+COMPOSE_STARTED=false
 LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/lgtm-stack.XXXXXX")"
 BACKEND_LOG="$LOG_DIR/backend.log"
 FRONTEND_LOG="$LOG_DIR/frontend.log"
@@ -47,6 +48,7 @@ cleanup() {
 
   if command -v docker >/dev/null 2>&1; then
     for container in "${STARTED_CONTAINERS[@]:-}"; do
+      [[ -n "$container" ]] || continue
       docker rm -f "$container" >/dev/null 2>&1 || true
     done
   fi
@@ -55,66 +57,58 @@ cleanup() {
     wait "$pid" 2>/dev/null || true
   done
 
-  rm -rf "$LOG_DIR"
+  rm -f "$BACKEND_LOG" "$FRONTEND_LOG"
+  rmdir "$LOG_DIR"
 }
 
 handle_interrupt() {
+  trap - EXIT
+  trap '' INT TERM
   echo ""
   echo "Stopping LGTM stack..."
   cleanup
-  trap - EXIT INT TERM
+  if [[ "$COMPOSE_STARTED" == true ]]; then
+    if ! docker compose "${COMPOSE_ARGS[@]}" stop ipfs postgres keycloak keycloak-db; then
+      echo "Error: could not stop the Compose services." >&2
+    fi
+  fi
   exit 130
 }
 trap handle_interrupt INT TERM
 trap cleanup EXIT
 
-find_java25() {
-  local candidate
-  local major
+if [[ ! -r "$ROOT_DIR/infra/local-config.sh" ]]; then
+  echo "Error: local configuration helper $ROOT_DIR/infra/local-config.sh is missing or unreadable." >&2
+  exit 1
+fi
+source "$ROOT_DIR/infra/local-config.sh"
+load_google_credentials "$ROOT_DIR/.env.google"
+export KEYCLOAK_PORT="${KEYCLOAK_PORT:-8082}"
+export AUTH_KEYCLOAK_PUBLIC_URL="${AUTH_KEYCLOAK_PUBLIC_URL:-http://localhost:$KEYCLOAK_PORT}"
 
-  is_java_major() {
-    [[ -x "$1" ]] &&
-      major=$("$1" -version 2>&1 | sed -n '1{s/.*"\([0-9][0-9]*\).*/\1/p;}') &&
-      [[ "$major" == "25" ]]
-  }
-
-  if [[ -n "${JAVA_HOME:-}" ]] && is_java_major "$JAVA_HOME/bin/java"; then
-    echo "$JAVA_HOME"
-    return
-  fi
-
-  if command -v java >/dev/null 2>&1; then
-    candidate=$(command -v java)
+find_java_home() {
+  local candidate target major
+  for candidate in "${JAVA_HOME:-}" "$(command -v java 2>/dev/null || true)" \
+      "$(/usr/libexec/java_home -v25 2>/dev/null || true)" \
+      /opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home \
+      /usr/local/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home \
+      /opt/homebrew/opt/openjdk /usr/local/opt/openjdk; do
+    [[ -n "$candidate" ]] || continue
+    if [[ -d "$candidate" ]]; then
+      candidate="$candidate/bin/java"
+    fi
     while [[ -L "$candidate" ]]; do
-      candidate=$(readlink "$candidate")
-      [[ "$candidate" == /* ]] || candidate="$(dirname "$(command -v java)")/$candidate"
-    done
-    if is_java_major "$candidate"; then
-      echo "$(cd "$(dirname "$(dirname "$candidate")")" && pwd)"
-      return
-    fi
-  fi
-
-  if [[ -d "$HOME/.jdk" ]]; then
-    while IFS= read -r candidate; do
-      if is_java_major "$candidate"; then
-        echo "$(cd "$(dirname "$(dirname "$candidate")")" && pwd)"
-        return
+      target="$(readlink "$candidate")"
+      if [[ "$target" == /* ]]; then
+        candidate="$target"
+      else
+        candidate="$(dirname "$candidate")/$target"
       fi
-    done < <(find "$HOME/.jdk" -type f -path '*/bin/java' -perm -111 2>/dev/null | sort)
-  fi
-
-  if [[ "$(uname -s)" == "Darwin" ]] && command -v /usr/libexec/java_home >/dev/null 2>&1; then
-    candidate=$(/usr/libexec/java_home -v25 2>/dev/null || true)
-    if [[ -n "$candidate" ]] && is_java_major "$candidate/bin/java"; then
-      echo "$candidate"
-      return
-    fi
-  fi
-
-  for candidate in "$HOME"/.jdk/*/Contents/Home "$HOME"/.jdk/*/*/Contents/Home /opt/homebrew/opt/openjdk@25/libexec /usr/local/opt/openjdk@25/libexec; do
-    if is_java_major "$candidate/bin/java"; then
-      echo "$candidate"
+    done
+    [[ -x "$candidate" && -x "$(dirname "$candidate")/javac" ]] || continue
+    major="$("$candidate" -version 2>&1 | sed -n '1{s/.*"\([0-9][0-9]*\).*/\1/p;}')"
+    if [[ "$major" =~ ^[0-9]+$ && "$major" -ge 25 ]]; then
+      (cd "$(dirname "$candidate")/.." && pwd -P)
       return
     fi
   done
@@ -123,17 +117,6 @@ find_java25() {
 node_major() {
   if command -v node >/dev/null 2>&1; then
     node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0
-  else
-    echo 0
-  fi
-}
-
-java_major() {
-  local java_bin="${1:-}"
-  if [[ -n "$java_bin" && -x "$java_bin" ]]; then
-    "$java_bin" -version 2>&1 | sed -n '1{s/.*"\([0-9][0-9]*\).*/\1/p;}'
-  elif command -v java >/dev/null 2>&1; then
-    java -version 2>&1 | sed -n '1{s/.*"\([0-9][0-9]*\).*/\1/p;}'
   else
     echo 0
   fi
@@ -183,17 +166,11 @@ ensure_docker() {
   exit 1
 }
 
-JAVA25_HOME="$(find_java25 || true)"
+JAVA_HOME_LOCAL="$(find_java_home || true)"
 BACKEND_MODE="container"
 BACKEND_REASONS=()
-
-if [[ -z "$JAVA25_HOME" ]]; then
-  CURRENT_JAVA="$(java_major || echo 0)"
-  if command -v java >/dev/null 2>&1; then
-    BACKEND_REASONS+=("Java 25 was not found (current Java major: $CURRENT_JAVA)")
-  else
-    BACKEND_REASONS+=("Java is not installed")
-  fi
+if [[ -z "$JAVA_HOME_LOCAL" ]]; then
+  BACKEND_REASONS+=("JDK 25 or newer was not found")
 fi
 if [[ ! -x "$BACKEND_DIR/mvnw" ]]; then
   BACKEND_REASONS+=("Backend Maven wrapper is missing or not executable")
@@ -201,9 +178,18 @@ fi
 if ! command -v "${WASM_EMXX:-em++}" >/dev/null 2>&1; then
   BACKEND_REASONS+=("Emscripten compiler '${WASM_EMXX:-em++}' was not found")
 fi
-
+if [[ -n "${BACKEND_ENV_FILE:-}" ]]; then
+  BACKEND_REASONS+=("BACKEND_ENV_FILE requires the container backend")
+fi
 if [[ ${#BACKEND_REASONS[@]} -eq 0 ]]; then
   BACKEND_MODE="local"
+fi
+
+COMPOSE_ARGS=(-f "$ROOT_DIR/compose.yaml")
+if [[ "$BACKEND_MODE" == "local" ]]; then
+  export IPFS_API_PORT="${IPFS_API_PORT:-5001}"
+  export DATABASE_PORT="${DATABASE_PORT:-5432}"
+  COMPOSE_ARGS+=(-f "$ROOT_DIR/infra/compose.local.yaml")
 fi
 
 FRONTEND_MODE="container"
@@ -238,7 +224,7 @@ if [[ "$BACKEND_MODE" == "container" ]]; then
     echo "    - $reason"
   done
 else
-  echo "    - Java 25 found, Maven wrapper present, and Emscripten compiler found"
+  echo "    - JDK 25 or newer, Maven wrapper, and Emscripten compiler found"
 fi
 echo "  Frontend: $FRONTEND_MODE"
 if [[ "$FRONTEND_MODE" == "container" ]]; then
@@ -255,25 +241,89 @@ if [[ "$CHECK_ONLY" == "true" ]]; then
   exit 0
 fi
 
-echo "Starting IPFS..."
-docker compose -f "$ROOT_DIR/compose.yaml" up -d ipfs
-
 BACKEND_PORT="${SERVER_PORT:-8080}"
 FRONTEND_PORT="${PORT:-3000}"
-GATEWAY_BINDING="$(docker compose -f "$ROOT_DIR/compose.yaml" port ipfs 8080)"
-RPC_BINDING="$(docker compose -f "$ROOT_DIR/compose.yaml" port ipfs 5001)"
+if [[ "$BACKEND_MODE" == "container" ]] && docker container inspect "$BACKEND_CONTAINER" >/dev/null 2>&1; then
+  echo "Error: container $BACKEND_CONTAINER already exists; stop or rename it before starting." >&2
+  exit 1
+fi
+if [[ "$FRONTEND_MODE" == "container" ]] && docker container inspect "$FRONTEND_CONTAINER" >/dev/null 2>&1; then
+  echo "Error: container $FRONTEND_CONTAINER already exists; stop or rename it before starting." >&2
+  exit 1
+fi
+
+RESET_MARKER="$ROOT_DIR/.env.local-stack.reset-pending"
+if [[ -L "$RESET_MARKER" || ( -e "$RESET_MARKER" && ! -f "$RESET_MARKER" ) ]]; then
+  echo "Error: local database reset marker must be a regular file." >&2
+  exit 1
+fi
+if [[ ! -e "$ROOT_DIR/.env.local-stack" ]]; then
+  : > "$RESET_MARKER"
+fi
+configure_local_environment "$ROOT_DIR/.env.local-stack"
+export AUTH_FRONTEND_URL="${AUTH_FRONTEND_URL:-http://localhost:$FRONTEND_PORT}"
+BACKEND_COOKIE_SECURE=true
+if [[ "$AUTH_FRONTEND_URL" =~ ^http://(localhost|127[.]0[.]0[.]1)(:[0-9]+)?/?$ ]]; then
+  BACKEND_COOKIE_SECURE=false
+fi
+if [[ -f "$RESET_MARKER" ]]; then
+  reset_local_databases "$ROOT_DIR/compose.yaml"
+  rm -f "$RESET_MARKER"
+fi
+
+echo "Starting IPFS, PostgreSQL, and Keycloak..."
+COMPOSE_STARTED=true
+docker compose "${COMPOSE_ARGS[@]}" up -d ipfs postgres keycloak
+
+for _ in {1..120}; do
+  if [[ "$(docker inspect --format '{{.State.Health.Status}}' "$(docker compose "${COMPOSE_ARGS[@]}" ps -q postgres)")" == "healthy" ]] &&
+     curl --silent --fail --max-time 2 "http://127.0.0.1:$KEYCLOAK_PORT/realms/lgtm/.well-known/openid-configuration" >/dev/null; then
+    break
+  fi
+  sleep 1
+done
+if [[ "$(docker inspect --format '{{.State.Health.Status}}' "$(docker compose "${COMPOSE_ARGS[@]}" ps -q postgres)")" != "healthy" ]] ||
+   ! curl --silent --fail --max-time 2 "http://127.0.0.1:$KEYCLOAK_PORT/realms/lgtm/.well-known/openid-configuration" >/dev/null; then
+  echo "Error: PostgreSQL or Keycloak did not become ready." >&2
+  exit 1
+fi
+
+GATEWAY_BINDING="$(docker compose "${COMPOSE_ARGS[@]}" port ipfs 8080)"
 GATEWAY_PORT="${GATEWAY_BINDING##*:}"
-RPC_PORT="${RPC_BINDING##*:}"
-IPFS_CONTAINER="$(docker compose -f "$ROOT_DIR/compose.yaml" ps -q ipfs)"
-IPFS_NETWORK="$(docker inspect --format '{{range $name, $network := .NetworkSettings.Networks}}{{$name}}{{end}}' "$IPFS_CONTAINER")"
+if [[ "$BACKEND_MODE" == "container" ]]; then
+  IPFS_CONTAINER="$(docker compose "${COMPOSE_ARGS[@]}" ps -q ipfs)"
+  IPFS_NETWORK="$(docker inspect --format '{{range $name, $network := .NetworkSettings.Networks}}{{$name}}{{end}}' "$IPFS_CONTAINER")"
+fi
+IDENTITY_NETWORK="${LGTM_DOCKER_NETWORK:-lgtm-local}-identity"
 
 if [[ "$BACKEND_MODE" == "container" ]]; then
   echo "Building backend container..."
-  docker rm -f "$BACKEND_CONTAINER" >/dev/null 2>&1 || true
   docker build --platform "${BACKEND_DOCKER_PLATFORM:-linux/amd64}" -t lgtm-backend:local "$BACKEND_DIR"
-  BACKEND_ENV_ARGS=(--env "SERVER_PORT=$BACKEND_PORT")
+  BACKEND_ENV_ARGS=()
   if [[ -n "${BACKEND_ENV_FILE:-}" ]]; then
     BACKEND_ENV_ARGS+=(--env-file "$BACKEND_ENV_FILE")
+  fi
+  BACKEND_ENV_ARGS+=(
+    --env DATABASE_PASSWORD
+    --env KEYCLOAK_CLIENT_SECRET
+    --env KEYCLOAK_ADMIN_CLIENT_SECRET
+    --env AUTH_FRONTEND_URL
+    --env AUTH_KEYCLOAK_PUBLIC_URL
+    --env AUTH_GOOGLE_ENABLED
+    --env GOOGLE_CLIENT_ID
+    --env GOOGLE_CLIENT_SECRET
+  )
+  if [[ -n "${DATABASE_URL+x}" ]]; then
+    BACKEND_ENV_ARGS+=(--env DATABASE_URL)
+  fi
+  if [[ -n "${DATABASE_USER+x}" ]]; then
+    BACKEND_ENV_ARGS+=(--env DATABASE_USER)
+  fi
+  if [[ -n "${AUTH_KEYCLOAK_INTERNAL_URL+x}" ]]; then
+    BACKEND_ENV_ARGS+=(--env AUTH_KEYCLOAK_INTERNAL_URL)
+  fi
+  if [[ -n "${AUTH_COOKIE_SECURE+x}" ]]; then
+    BACKEND_ENV_ARGS+=(--env "AUTH_COOKIE_SECURE=$AUTH_COOKIE_SECURE")
   fi
   if [[ -n "${WASM_EMXX+x}" ]]; then
     BACKEND_ENV_ARGS+=(--env "WASM_EMXX=$WASM_EMXX")
@@ -302,13 +352,32 @@ if [[ "$BACKEND_MODE" == "container" ]]; then
   if [[ -n "${EM_CACHE+x}" ]]; then
     BACKEND_ENV_ARGS+=(--env "EM_CACHE=$EM_CACHE")
   fi
-  docker run --detach --platform "${BACKEND_DOCKER_PLATFORM:-linux/amd64}" \
+  if [[ -n "${IPFS_API_TIMEOUT+x}" ]]; then
+    BACKEND_ENV_ARGS+=(--env "IPFS_API_TIMEOUT=$IPFS_API_TIMEOUT")
+  fi
+  # The defaults come first, so that BACKEND_ENV_FILE and then exported variables can replace them.
+  BACKEND_IPFS_ARGS=(
+    --env "IPFS_API_URL=${IPFS_API_URL:-http://ipfs:5001}"
+    --env "IPFS_GATEWAY_URL=${IPFS_GATEWAY_URL:-http://localhost:$GATEWAY_PORT}"
+  )
+  if [[ -n "${IPFS_API_URL+x}" ]]; then
+    BACKEND_ENV_ARGS+=(--env "IPFS_API_URL=$IPFS_API_URL")
+  fi
+  if [[ -n "${IPFS_GATEWAY_URL+x}" ]]; then
+    BACKEND_ENV_ARGS+=(--env "IPFS_GATEWAY_URL=$IPFS_GATEWAY_URL")
+  fi
+  docker create --platform "${BACKEND_DOCKER_PLATFORM:-linux/amd64}" \
     --name "$BACKEND_CONTAINER" \
-    --publish "$BACKEND_PORT:$BACKEND_PORT" \
+    --publish "127.0.0.1:$BACKEND_PORT:$BACKEND_PORT" \
+    --network "$IPFS_NETWORK" \
+    --env "AUTH_COOKIE_SECURE=$BACKEND_COOKIE_SECURE" \
+    "${BACKEND_IPFS_ARGS[@]}" \
     "${BACKEND_ENV_ARGS[@]}" \
     --env "SERVER_PORT=$BACKEND_PORT" \
     lgtm-backend:local >/dev/null
   STARTED_CONTAINERS+=("$BACKEND_CONTAINER")
+  docker network connect "$IDENTITY_NETWORK" "$BACKEND_CONTAINER"
+  docker start "$BACKEND_CONTAINER" >/dev/null
   docker logs --follow "$BACKEND_CONTAINER" 2>&1 |
     prefix_stream "BE" "1;31" &
   PIDS+=("$!")
@@ -316,27 +385,61 @@ else
   echo "Starting backend locally..."
   (
     cd "$BACKEND_DIR"
-    export JAVA_HOME="$JAVA25_HOME"
-    export PATH="$JAVA25_HOME/bin:$PATH"
+    export JAVA_HOME="$JAVA_HOME_LOCAL"
+    export PATH="$JAVA_HOME/bin:$PATH"
+    export SERVER_PORT="$BACKEND_PORT"
+    if [[ "$FRONTEND_MODE" == "container" ]]; then
+      export SERVER_ADDRESS="${SERVER_ADDRESS:-0.0.0.0}"
+    else
+      export SERVER_ADDRESS="${SERVER_ADDRESS:-127.0.0.1}"
+    fi
+    export AUTH_COOKIE_SECURE="${AUTH_COOKIE_SECURE:-$BACKEND_COOKIE_SECURE}"
+    export AUTH_KEYCLOAK_INTERNAL_URL="${AUTH_KEYCLOAK_INTERNAL_URL:-http://127.0.0.1:$KEYCLOAK_PORT}"
+    export DATABASE_URL="${DATABASE_URL:-jdbc:postgresql://127.0.0.1:$DATABASE_PORT/lgtm}"
+    export IPFS_API_URL="${IPFS_API_URL:-http://127.0.0.1:$IPFS_API_PORT}"
+    export IPFS_GATEWAY_URL="${IPFS_GATEWAY_URL:-http://localhost:$GATEWAY_PORT}"
     exec ./mvnw spring-boot:run
   ) >"$BACKEND_LOG" 2>&1 &
+  BACKEND_PID="$!"
+  PIDS+=("$BACKEND_PID")
+  tail -n +1 -F "$BACKEND_LOG" > >(prefix_stream "BE" "1;31") 2>/dev/null &
   PIDS+=("$!")
-  tail -n +1 -F "$BACKEND_LOG" 2>/dev/null |
-    prefix_stream "BE" "1;31" &
-  PIDS+=("$!")
+fi
+
+for _ in {1..120}; do
+  if curl --silent --fail --max-time 2 "http://127.0.0.1:$BACKEND_PORT/api/auth/session" >/dev/null; then
+    break
+  fi
+  if [[ "$BACKEND_MODE" == "container" ]] &&
+     [[ "$(docker inspect --format '{{.State.Running}}' "$BACKEND_CONTAINER")" != "true" ]]; then
+    echo "Error: backend container stopped during startup." >&2
+    docker logs "$BACKEND_CONTAINER" >&2
+    exit 1
+  fi
+  if [[ "$BACKEND_MODE" == "local" ]] && ! kill -0 "$BACKEND_PID" 2>/dev/null; then
+    echo "Error: local backend stopped during startup." >&2
+    tail -n 40 "$BACKEND_LOG" >&2
+    exit 1
+  fi
+  sleep 1
+done
+if ! curl --silent --fail --max-time 2 "http://127.0.0.1:$BACKEND_PORT/api/auth/session" >/dev/null; then
+  echo "Error: backend did not become ready." >&2
+  if [[ "$BACKEND_MODE" == "container" ]]; then
+    docker logs "$BACKEND_CONTAINER" >&2
+  else
+    tail -n 40 "$BACKEND_LOG" >&2
+  fi
+  exit 1
 fi
 
 if [[ "$FRONTEND_MODE" == "container" ]]; then
   echo "Building frontend container..."
-  docker rm -f "$FRONTEND_CONTAINER" >/dev/null 2>&1 || true
   docker build -t lgtm-frontend:local \
     "$FRONTEND_DIR"
   FRONTEND_ENV_ARGS=(--env "PORT=$FRONTEND_PORT")
   if [[ -n "${FRONTEND_ENV_FILE:-}" ]]; then
     FRONTEND_ENV_ARGS+=(--env-file "$FRONTEND_ENV_FILE")
-  fi
-  if [[ -n "${KUBO_API_TIMEOUT_MS+x}" ]]; then
-    FRONTEND_ENV_ARGS+=(--env "KUBO_API_TIMEOUT_MS=$KUBO_API_TIMEOUT_MS")
   fi
   if [[ -n "${MONACO_VS_URL+x}" ]]; then
     FRONTEND_ENV_ARGS+=(--env "MONACO_VS_URL=$MONACO_VS_URL")
@@ -344,20 +447,19 @@ if [[ "$FRONTEND_MODE" == "container" ]]; then
   if [[ -n "${BACKEND_URL+x}" ]]; then
     FRONTEND_ENV_ARGS+=(--env "BACKEND_URL=$BACKEND_URL")
   fi
-  if [[ -n "${KUBO_API_URL+x}" ]]; then
-    FRONTEND_ENV_ARGS+=(--env "KUBO_API_URL=$KUBO_API_URL")
-  fi
-  if [[ -n "${IPFS_GATEWAY_URL+x}" ]]; then
-    FRONTEND_ENV_ARGS+=(--env "IPFS_GATEWAY_URL=$IPFS_GATEWAY_URL")
+  if [[ "$BACKEND_MODE" == "local" ]]; then
+    FRONTEND_BACKEND_URL="http://host.docker.internal:$BACKEND_PORT"
+    if [[ "$(uname -s)" == "Linux" ]]; then
+      FRONTEND_ENV_ARGS+=(--add-host=host.docker.internal:host-gateway)
+    fi
+  else
+    FRONTEND_BACKEND_URL="http://$BACKEND_CONTAINER:$BACKEND_PORT"
   fi
   docker run --detach \
     --name "$FRONTEND_CONTAINER" \
     --publish "$FRONTEND_PORT:$FRONTEND_PORT" \
-    --network "$IPFS_NETWORK" \
-    --add-host=host.docker.internal:host-gateway \
-    --env "BACKEND_URL=${BACKEND_URL:-http://host.docker.internal:$BACKEND_PORT}" \
-    --env "KUBO_API_URL=${KUBO_API_URL:-http://ipfs:5001}" \
-    --env "IPFS_GATEWAY_URL=${IPFS_GATEWAY_URL:-http://localhost:$GATEWAY_PORT}" \
+    --network "$IDENTITY_NETWORK" \
+    --env "BACKEND_URL=${BACKEND_URL:-$FRONTEND_BACKEND_URL}" \
     "${FRONTEND_ENV_ARGS[@]}" \
     --env "PORT=$FRONTEND_PORT" \
     lgtm-frontend:local >/dev/null
@@ -370,13 +472,10 @@ else
   (
     cd "$FRONTEND_DIR"
     export BACKEND_URL="${BACKEND_URL:-http://localhost:$BACKEND_PORT}"
-    export KUBO_API_URL="${KUBO_API_URL:-http://127.0.0.1:$RPC_PORT}"
-    export IPFS_GATEWAY_URL="${IPFS_GATEWAY_URL:-http://localhost:$GATEWAY_PORT}"
     exec npm run dev
   ) >"$FRONTEND_LOG" 2>&1 &
   PIDS+=("$!")
-  tail -n +1 -F "$FRONTEND_LOG" 2>/dev/null |
-    prefix_stream "FE" "1;36" &
+  tail -n +1 -F "$FRONTEND_LOG" > >(prefix_stream "FE" "1;36") 2>/dev/null &
   PIDS+=("$!")
 fi
 
