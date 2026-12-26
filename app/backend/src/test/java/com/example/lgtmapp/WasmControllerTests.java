@@ -1,0 +1,128 @@
+package com.example.lgtmapp;
+
+import com.example.lgtmapp.controller.WasmController;
+import com.example.lgtmapp.dto.CodeExecuteRequest;
+import com.example.lgtmapp.dto.CodeExecuteResponse;
+import com.example.lgtmapp.dto.IpfsLink;
+import com.example.lgtmapp.service.AccountService;
+import com.example.lgtmapp.service.IpfsService;
+import com.example.lgtmapp.service.SharedSnippetService;
+import com.example.lgtmapp.service.WasmRuntimeService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import java.time.Instant;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+class WasmControllerTests {
+    private final WasmRuntimeService runtime = mock(WasmRuntimeService.class);
+    private final IpfsService ipfs = mock(IpfsService.class);
+    private final AccountService accounts = mock(AccountService.class);
+    private final SharedSnippetService snippets = mock(SharedSnippetService.class);
+    private final WasmController controller = new WasmController(runtime, ipfs, accounts, snippets);
+    private final MockHttpSession session = new MockHttpSession();
+    private final AccountService.Account guest =
+            new AccountService.Account(UUID.randomUUID(), "Guest", null, Instant.now(), null);
+
+    @BeforeEach
+    void setUp() {
+        when(accounts.current(any())).thenReturn(guest);
+    }
+
+    @Test
+    void returnsOutputAndLink() throws Exception {
+        when(runtime.execute("code")).thenReturn("output");
+        when(ipfs.publish("code", "output")).thenReturn(new IpfsLink("cid", "http://gateway.test/ipfs/cid"));
+
+        final var response = controller.execute(new CodeExecuteRequest("C++", "code"), true, session);
+
+        assertEquals(new CodeExecuteResponse("output", "cid", "http://gateway.test/ipfs/cid", null),
+                response.getBody());
+        verify(snippets).save(guest, "cid");
+    }
+
+    @Test
+    void stillReturnsOutputWhenIpfsFails() throws Exception {
+        when(runtime.execute("code")).thenReturn("output");
+        when(ipfs.publish("code", "output")).thenThrow(new IllegalStateException("Kubo is down"));
+
+        final var response = controller.execute(new CodeExecuteRequest("C++", "code"), true, session);
+
+        assertEquals(200, response.getStatusCode().value());
+        assertEquals(new CodeExecuteResponse("output", null, null, "Could not upload the execution to IPFS."),
+                response.getBody());
+    }
+
+    @Test
+    void skipsPublicationWhenDisabled() throws Exception {
+        when(runtime.execute("code")).thenReturn("output");
+
+        final var response = controller.execute(new CodeExecuteRequest("C++", "code"), false, session);
+
+        assertEquals(new CodeExecuteResponse("output", null, null, null), response.getBody());
+        verify(ipfs, never()).publish(any(), any());
+    }
+
+    @Test
+    void bindsUploadQueryParameterAndDefaultsToEnabled() throws Exception {
+        when(runtime.execute("code")).thenReturn("output");
+        when(ipfs.publish("code", "output")).thenReturn(new IpfsLink("cid", "http://gateway.test/ipfs/cid"));
+        final var mvc = MockMvcBuilders.standaloneSetup(controller).build();
+        final var body = "{\"langType\":\"C++\",\"body\":\"code\"}";
+
+        mvc.perform(post("/api/code/execute").session(session).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk());
+        mvc.perform(post("/api/code/execute").session(session).param("uploadToIpfs", "false")
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk());
+        mvc.perform(post("/api/code/execute").param("uploadToIpfs", "invalid")
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isBadRequest());
+
+        verify(ipfs, times(1)).publish("code", "output");
+        verify(runtime, times(2)).execute("code");
+    }
+
+    @Test
+    void publishesNothingWhenExecutionFails() throws Exception {
+        when(runtime.execute("code")).thenThrow(new RuntimeException("boom"));
+
+        final var response = controller.execute(new CodeExecuteRequest("C++", "code"), true, session);
+
+        assertEquals(400, response.getStatusCode().value());
+        verify(ipfs, never()).publish(any(), any());
+    }
+
+    @Test
+    void reportsWhenACompletedUploadCannotBeRecorded() throws Exception {
+        when(runtime.execute("code")).thenReturn("output");
+        when(ipfs.publish("code", "output")).thenReturn(new IpfsLink("cid", "http://gateway.test/ipfs/cid"));
+        doThrow(new IllegalStateException("database unavailable")).when(snippets).save(guest, "cid");
+
+        final var response = controller.execute(new CodeExecuteRequest("C++", "code"), true, session);
+
+        assertEquals(new CodeExecuteResponse("output", "cid", "http://gateway.test/ipfs/cid",
+                "The code was published, but could not be saved to your history."), response.getBody());
+    }
+
+    @Test
+    void requiresAnAccountOnlyForSharing() throws Exception {
+        when(accounts.current(session)).thenReturn(null);
+        when(runtime.execute("code")).thenReturn("output");
+
+        assertEquals(401, controller.execute(new CodeExecuteRequest("C++", "code"), true, session)
+                .getStatusCode().value());
+        assertEquals(200, controller.execute(new CodeExecuteRequest("C++", "code"), false, session)
+                .getStatusCode().value());
+        verify(ipfs, never()).publish(any(), any());
+    }
+}

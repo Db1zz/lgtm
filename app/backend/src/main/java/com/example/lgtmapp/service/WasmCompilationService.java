@@ -75,7 +75,7 @@ public class WasmCompilationService {
     }
 
     private void stopProcess(final Process process) throws InterruptedException {
-        process.descendants().toList().reversed().forEach(ProcessHandle::destroyForcibly);
+        process.descendants().toList().reversed().forEach(descendant -> descendant.destroyForcibly());
         process.destroyForcibly();
         process.waitFor();
     }

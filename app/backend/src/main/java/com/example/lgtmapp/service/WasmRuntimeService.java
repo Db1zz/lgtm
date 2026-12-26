@@ -116,9 +116,8 @@ public class WasmRuntimeService {
                     "Output limit exceeded: the program printed more than " + outputLimit.toBytes() + " bytes.");
         }
 
-        final var failed = failure != null
-                && !(failure instanceof final WasiExitException exit && exit.exitCode() == 0);
-        if (failed) {
+        if (failure != null
+                && !(failure instanceof final WasiExitException exit && exit.exitCode() == 0)) {
             if (memoryRefused.get()) {
                 throw memoryLimitExceeded(wasmProperties);
             }

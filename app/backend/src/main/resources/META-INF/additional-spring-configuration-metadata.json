@@ -5,6 +5,12 @@
       "type": "com.example.lgtmapp.properties.WasmProperties",
       "sourceType": "com.example.lgtmapp.properties.WasmProperties",
       "description": "WebAssembly compilation settings."
+    },
+    {
+      "name": "ipfs",
+      "type": "com.example.lgtmapp.properties.IpfsProperties",
+      "sourceType": "com.example.lgtmapp.properties.IpfsProperties",
+      "description": "IPFS upload settings."
     }
   ],
   "properties": [
@@ -42,6 +48,27 @@
       "sourceType": "com.example.lgtmapp.properties.WasmProperties",
       "description": "Maximum size of stdout, and separately of stderr.",
       "defaultValue": "10KB"
+    },
+    {
+      "name": "ipfs.api-url",
+      "type": "java.lang.String",
+      "sourceType": "com.example.lgtmapp.properties.IpfsProperties",
+      "description": "Kubo RPC endpoint.",
+      "defaultValue": "http://127.0.0.1:5001"
+    },
+    {
+      "name": "ipfs.api-timeout",
+      "type": "java.time.Duration",
+      "sourceType": "com.example.lgtmapp.properties.IpfsProperties",
+      "description": "Time allowed for an upload to Kubo.",
+      "defaultValue": "10s"
+    },
+    {
+      "name": "ipfs.gateway-url",
+      "type": "java.lang.String",
+      "sourceType": "com.example.lgtmapp.properties.IpfsProperties",
+      "description": "Browser-accessible gateway address used in links.",
+      "defaultValue": "http://localhost:8081"
     }
   ]
 }

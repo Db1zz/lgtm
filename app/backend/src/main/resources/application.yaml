@@ -1,6 +1,15 @@
 spring:
   application:
     name: lgtm-app
+  datasource:
+    # PostgreSQL account and history database. ENV: DATABASE_URL, DATABASE_USER, DATABASE_PASSWORD
+    url: ${DATABASE_URL:jdbc:postgresql://postgres:5432/lgtm}
+    username: ${DATABASE_USER:lgtm}
+    password: ${DATABASE_PASSWORD}
+  session:
+    timeout: 2h
+    jdbc:
+      initialize-schema: always
 
 # Each property can be overridden by the ENV variable shown. The wasm values match the defaults in WasmProperties.
 server:
@@ -20,3 +29,34 @@ wasm:
   memory-limit: 10MB
   # Size of stdout, and separately of stderr. ENV: WASM_OUTPUT_LIMIT
   output-limit: 10KB
+
+# The ipfs values match the defaults in IpfsProperties.
+ipfs:
+  # Kubo RPC endpoint. Never expose it publicly. ENV: IPFS_API_URL
+  api-url: http://127.0.0.1:5001
+  # Time allowed for an upload. ENV: IPFS_API_TIMEOUT
+  api-timeout: 10s
+  # Gateway address used in links, as seen by the browser. ENV: IPFS_GATEWAY_URL
+  gateway-url: http://localhost:8081
+
+auth:
+  # Browser-facing application and Keycloak origins. ENV: AUTH_FRONTEND_URL, AUTH_KEYCLOAK_PUBLIC_URL
+  frontend-url: http://localhost:3000
+  keycloak-public-url: http://localhost:8082
+  # Keycloak origin reachable by the backend. ENV: AUTH_KEYCLOAK_INTERNAL_URL
+  keycloak-internal-url: http://keycloak:8080
+  realm: lgtm
+  client-id: lgtm-web
+  # ENV: KEYCLOAK_CLIENT_SECRET and KEYCLOAK_ADMIN_CLIENT_SECRET
+  client-secret: ${KEYCLOAK_CLIENT_SECRET}
+  admin-client-id: lgtm-cleaner
+  admin-client-secret: ${KEYCLOAK_ADMIN_CLIENT_SECRET}
+  api-timeout: 10s
+  expiry-check-interval: 1h
+  # Disable only for trusted local HTTP development.
+  cookie-secure: true
+  # Set AUTH_GOOGLE_ENABLED=false for local guest-only mode.
+  google-enabled: true
+  # Optional Google credentials to synchronize the Keycloak provider at startup.
+  google-client-id: ${GOOGLE_CLIENT_ID:}
+  google-client-secret: ${GOOGLE_CLIENT_SECRET:}
