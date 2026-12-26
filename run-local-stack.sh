@@ -12,6 +12,8 @@ PIDS=()
 STARTED_CONTAINERS=()
 CHECK_ONLY=false
 COMPOSE_STARTED=false
+COMPILER_STARTED=false
+NATIVE_COMPILER=false
 LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/lgtm-stack.XXXXXX")"
 BACKEND_LOG="$LOG_DIR/backend.log"
 FRONTEND_LOG="$LOG_DIR/frontend.log"
@@ -32,14 +34,20 @@ print_log_headers() {
   echo ""
 }
 
-if [[ "${1:-}" == "--check" || "${1:-}" == "-c" ]]; then
-  CHECK_ONLY=true
-elif [[ $# -gt 0 ]]; then
-  echo "Usage: $0 [--check]" >&2
-  exit 2
-fi
+for argument in "$@"; do
+  case "$argument" in
+    --check|-c) CHECK_ONLY=true ;;
+    --native-compiler) NATIVE_COMPILER=true ;;
+    *) echo "Usage: $0 [--check] [--native-compiler]" >&2; exit 2 ;;
+  esac
+done
 
 cleanup() {
+  if [[ "$COMPILER_STARTED" == true ]]; then
+    if ! docker compose "${COMPOSE_ARGS[@]}" stop compiler; then
+      echo "Error: could not stop the compiler sandbox." >&2
+    fi
+  fi
   for pid in "${PIDS[@]:-}"; do
     kill "$pid" 2>/dev/null || true
   done
@@ -58,6 +66,12 @@ cleanup() {
   done
 
   rm -f "$BACKEND_LOG" "$FRONTEND_LOG"
+  if [[ -n "${COMPILER_JOB_DIR:-}" && -d "$COMPILER_JOB_DIR" ]]; then
+    rm -f "$COMPILER_JOB_DIR/.lock" "$COMPILER_JOB_DIR/.worker-ready"
+    if ! rmdir "$COMPILER_JOB_DIR"; then
+      echo "Warning: compiler job files remain in $COMPILER_JOB_DIR." >&2
+    fi
+  fi
   rmdir "$LOG_DIR"
 }
 
@@ -175,9 +189,6 @@ fi
 if [[ ! -x "$BACKEND_DIR/mvnw" ]]; then
   BACKEND_REASONS+=("Backend Maven wrapper is missing or not executable")
 fi
-if ! command -v "${WASM_EMXX:-em++}" >/dev/null 2>&1; then
-  BACKEND_REASONS+=("Emscripten compiler '${WASM_EMXX:-em++}' was not found")
-fi
 if [[ -n "${BACKEND_ENV_FILE:-}" ]]; then
   BACKEND_REASONS+=("BACKEND_ENV_FILE requires the container backend")
 fi
@@ -185,11 +196,32 @@ if [[ ${#BACKEND_REASONS[@]} -eq 0 ]]; then
   BACKEND_MODE="local"
 fi
 
+if [[ "$NATIVE_COMPILER" == true ]]; then
+  if [[ "$(uname -s)" != "Darwin" || "$BACKEND_MODE" != "local" ]] ||
+     ! command -v sandbox-exec >/dev/null 2>&1 ||
+     ! command -v "${WASM_EMXX:-em++}" >/dev/null 2>&1; then
+    echo "Error: --native-compiler requires macOS, a local backend, sandbox-exec, and Emscripten." >&2
+    exit 1
+  fi
+  echo "Warning: native compiler mode cannot enforce a hard compiler memory limit." >&2
+else
+  export COMPILER_JOB_DIR="$LOG_DIR/compiler"
+  mkdir "$COMPILER_JOB_DIR"
+  export COMPILER_UID="$(id -u)" COMPILER_GID="$(id -g)"
+  if [[ "$COMPILER_UID" == 0 ]]; then
+    echo "Error: the compiler sandbox cannot run as root." >&2
+    exit 1
+  fi
+fi
+
 COMPOSE_ARGS=(-f "$ROOT_DIR/compose.yaml")
 if [[ "$BACKEND_MODE" == "local" ]]; then
   export IPFS_API_PORT="${IPFS_API_PORT:-5001}"
   export DATABASE_PORT="${DATABASE_PORT:-5432}"
   COMPOSE_ARGS+=(-f "$ROOT_DIR/infra/compose.local.yaml")
+fi
+if [[ "$NATIVE_COMPILER" != true ]]; then
+  COMPOSE_ARGS+=(-f "$ROOT_DIR/infra/compose.compiler.yaml")
 fi
 
 FRONTEND_MODE="container"
@@ -224,7 +256,12 @@ if [[ "$BACKEND_MODE" == "container" ]]; then
     echo "    - $reason"
   done
 else
-  echo "    - JDK 25 or newer, Maven wrapper, and Emscripten compiler found"
+  echo "    - JDK 25 or newer and Maven wrapper found"
+fi
+if [[ "$NATIVE_COMPILER" == true ]]; then
+  echo "  Compiler: macOS native sandbox (no hard memory limit)"
+else
+  echo "  Compiler: isolated container"
 fi
 echo "  Frontend: $FRONTEND_MODE"
 if [[ "$FRONTEND_MODE" == "container" ]]; then
@@ -274,6 +311,23 @@ fi
 echo "Starting IPFS, PostgreSQL, and Keycloak..."
 COMPOSE_STARTED=true
 docker compose "${COMPOSE_ARGS[@]}" up -d ipfs postgres keycloak
+if [[ "$NATIVE_COMPILER" != true ]]; then
+  COMPILER_STARTED=true
+  docker compose "${COMPOSE_ARGS[@]}" up -d --build compiler
+  for _ in {1..30}; do
+    [[ -f "$COMPILER_JOB_DIR/.worker-ready" ]] && break
+    if [[ "$(docker inspect --format '{{.State.Running}}' "$(docker compose "${COMPOSE_ARGS[@]}" ps -q compiler)")" != "true" ]]; then
+      echo "Error: compiler sandbox stopped during startup." >&2
+      docker compose "${COMPOSE_ARGS[@]}" logs compiler >&2
+      exit 1
+    fi
+    sleep 1
+  done
+  if [[ ! -f "$COMPILER_JOB_DIR/.worker-ready" ]]; then
+    echo "Error: compiler sandbox did not become ready." >&2
+    exit 1
+  fi
+fi
 
 for _ in {1..120}; do
   if [[ "$(docker inspect --format '{{.State.Health.Status}}' "$(docker compose "${COMPOSE_ARGS[@]}" ps -q postgres)")" == "healthy" ]] &&
@@ -368,11 +422,15 @@ if [[ "$BACKEND_MODE" == "container" ]]; then
   fi
   docker create --platform "${BACKEND_DOCKER_PLATFORM:-linux/amd64}" \
     --name "$BACKEND_CONTAINER" \
+    --user "$COMPILER_UID:$COMPILER_GID" \
     --publish "127.0.0.1:$BACKEND_PORT:$BACKEND_PORT" \
     --network "$IPFS_NETWORK" \
+    --mount "type=bind,src=$COMPILER_JOB_DIR,dst=/compiler-jobs" \
     --env "AUTH_COOKIE_SECURE=$BACKEND_COOKIE_SECURE" \
     "${BACKEND_IPFS_ARGS[@]}" \
     "${BACKEND_ENV_ARGS[@]}" \
+    --env "WASM_COMPILER_JOB_DIRECTORY=/compiler-jobs" \
+    --env "WASM_COMPILER_MODE=container" \
     --env "SERVER_PORT=$BACKEND_PORT" \
     lgtm-backend:local >/dev/null
   STARTED_CONTAINERS+=("$BACKEND_CONTAINER")
@@ -388,6 +446,12 @@ else
     export JAVA_HOME="$JAVA_HOME_LOCAL"
     export PATH="$JAVA_HOME/bin:$PATH"
     export SERVER_PORT="$BACKEND_PORT"
+    if [[ "$NATIVE_COMPILER" == true ]]; then
+      export WASM_COMPILER_MODE=native
+    else
+      export WASM_COMPILER_MODE=container
+      export WASM_COMPILER_JOB_DIRECTORY="$COMPILER_JOB_DIR"
+    fi
     if [[ "$FRONTEND_MODE" == "container" ]]; then
       export SERVER_ADDRESS="${SERVER_ADDRESS:-0.0.0.0}"
     else

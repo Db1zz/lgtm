@@ -99,6 +99,8 @@ export default function Home() {
   const [code, setCode] = useState(EXAMPLE_CODE);
   const [output, setOutput] = useState("");
   const [error, setError] = useState("");
+  const [errorOutput, setErrorOutput] = useState("");
+  const [errorStderr, setErrorStderr] = useState("");
   const [running, setRunning] = useState(false);
   const [loadingShared, setLoadingShared] = useState(false);
   const [uploadToIpfs, setUploadToIpfs] = useState(true);
@@ -366,11 +368,16 @@ export default function Home() {
     setBasicDiagnostics(editor.getValue());
 
     editor.onDidChangeModelContent(() => {
+      const model = editor.getModel();
+      if (model) {
+        monaco.editor.setModelMarkers(model, "lgtm-cpp-compiler", []);
+      }
+
       // Monaco updates its undo and redo stacks only after announcing the change.
       queueMicrotask(() => {
-        const model = editor.getModel();
-        setCanUndo(model?.canUndo() ?? false);
-        setCanRedo(model?.canRedo() ?? false);
+        const currentModel = editor.getModel();
+        setCanUndo(currentModel?.canUndo() ?? false);
+        setCanRedo(currentModel?.canRedo() ?? false);
       });
     });
   };
@@ -493,6 +500,8 @@ export default function Home() {
   async function runCode() {
     setRunning(true);
     setError("");
+    setErrorOutput("");
+    setErrorStderr("");
     setCopied(null);
     setClipboardNotice(null);
     setShareError("");
@@ -516,7 +525,15 @@ export default function Home() {
 
       if (!response.ok) {
         const isProblem = response.headers.get("content-type")?.includes("application/problem+json");
-        const message = isProblem ? (JSON.parse(text) as { detail?: string }).detail : text;
+        const problem = isProblem ? JSON.parse(text) as { detail?: string; output?: string; stderr?: string } : null;
+        if (problem) {
+          setErrorOutput(problem.output ?? "");
+          setErrorStderr(problem.stderr ?? "");
+          if (problem.stderr && editorRef.current?.getValue() === code) {
+            setCompilerDiagnostics(problem.stderr);
+          }
+        }
+        const message = problem ? problem.detail : text;
         throw new Error(message || "Compilation or execution failed.");
       }
 
@@ -538,7 +555,6 @@ export default function Home() {
         caughtError instanceof Error
           ? caughtError.message
           : "Compilation or execution failed.";
-      setCompilerDiagnostics(message);
       setError(message);
     } finally {
       setRunning(false);
@@ -621,7 +637,9 @@ export default function Home() {
     else void pasteFromClipboard();
   }
 
-  const outputText = running ? "" : error || (hasResult ? output : "");
+  const outputText = running ? "" : error
+    ? [error, errorOutput, errorStderr].filter(Boolean).join("\n\n")
+    : hasResult ? output : "";
 
   return (
     <main className="workspace">
@@ -866,6 +884,8 @@ export default function Home() {
               <div className="error-output">
                 <strong>Execution failed</strong>
                 <pre>{error}</pre>
+                {errorOutput ? <><strong>Standard output</strong><pre>{errorOutput}</pre></> : null}
+                {errorStderr ? <><strong>Standard error</strong><pre>{errorStderr}</pre></> : null}
               </div>
             ) : hasResult ? (
               <div className="success-output">

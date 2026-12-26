@@ -83,12 +83,13 @@ output="$(PATH="$temporary/bin:$PATH" KEYCLOAK_PORT=18082 AUTH_KEYCLOAK_PUBLIC_U
 
 printf '%s\n' '#!/usr/bin/env bash' \
   'printf "%s\n" "$*" >> "$MOCK_DOCKER_LOG"' \
-  'if [[ "$1" == compose && "$4" == -f ]]; then set -- "$1" "$2" "$3" "${@:6}"; fi' \
+  'while [[ "$1" == compose && "${4:-}" == -f ]]; do set -- "$1" "$2" "$3" "${@:6}"; done' \
   'if [[ "$1" == info ]]; then' \
   '  if [[ "$MOCK_INTERRUPT_AT" == info ]]; then kill -s INT "$PPID"; fi' \
   '  exit 0' \
   'fi' \
   'if [[ "$1" == compose && "$4" == up ]]; then' \
+  '  if [[ "$*" == *" compiler"* ]]; then touch "$COMPILER_JOB_DIR/.worker-ready"; fi' \
   '  if [[ "$MOCK_INTERRUPT_AT" == up ]]; then kill -s INT "$PPID"; fi' \
   '  exit 0' \
   'fi' \
@@ -138,7 +139,7 @@ else
   status=$?
 fi
 [[ "$status" == 130 ]]
-grep -Fx "compose -f $temporary/compose.yaml stop ipfs postgres keycloak keycloak-db" "$temporary/docker.log" >/dev/null
+grep -F "stop ipfs postgres keycloak keycloak-db" "$temporary/docker.log" >/dev/null
 if grep -E '(^| )(rm|down)( |$)' "$temporary/docker.log" >/dev/null; then
   echo "Interrupted startup must not remove Compose containers or volumes." >&2
   exit 1
@@ -153,7 +154,7 @@ else
   status=$?
 fi
 [[ "$status" == 130 ]]
-grep -Fx "compose -f $temporary/compose.yaml stop ipfs postgres keycloak keycloak-db" "$temporary/docker.log" >/dev/null
+grep -F "stop ipfs postgres keycloak keycloak-db" "$temporary/docker.log" >/dev/null
 grep -Fx 'rm -f lgtm-backend-local' "$temporary/docker.log" >/dev/null
 grep '^create ' "$temporary/docker.log" | grep -F -- '--env AUTH_COOKIE_SECURE=false' >/dev/null
 if grep -E '^compose .* (rm|down)( |$)|^volume rm ' "$temporary/docker.log" >/dev/null; then
@@ -249,8 +250,8 @@ grep -Fx 'http://127.0.0.1:15001' "$temporary/backend.log" >/dev/null
 grep -Fx 'http://127.0.0.1:18082' "$temporary/backend.log" >/dev/null
 grep -Fx '0.0.0.0' "$temporary/backend.log" >/dev/null
 grep -Fx 'false' "$temporary/backend.log" >/dev/null
-grep -Fx "compose -f $temporary/compose.yaml -f $temporary/infra/compose.local.yaml up -d ipfs postgres keycloak" "$temporary/docker.log" >/dev/null
-grep -Fx "compose -f $temporary/compose.yaml -f $temporary/infra/compose.local.yaml stop ipfs postgres keycloak keycloak-db" "$temporary/docker.log" >/dev/null
+grep -F "up -d ipfs postgres keycloak" "$temporary/docker.log" >/dev/null
+grep -F "stop ipfs postgres keycloak keycloak-db" "$temporary/docker.log" >/dev/null
 if grep -E '^build .*lgtm-backend|^network connect' "$temporary/docker.log" >/dev/null; then
   echo "Local backend must not be built as or attached as a container." >&2
   exit 1

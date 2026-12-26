@@ -5,3 +5,4 @@
 !.mvn/**
 !src/
 !src/**
+!compiler-worker.py

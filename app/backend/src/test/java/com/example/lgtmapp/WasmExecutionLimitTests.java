@@ -21,6 +21,12 @@ class WasmExecutionLimitTests {
     WasmExecutionLimitTests() {
         final var properties = new WasmProperties();
         properties.setEmxx(System.getenv("WASM_TEST_EMXX"));
+        final var jobs = System.getenv("WASM_TEST_COMPILER_JOBS");
+        if (jobs == null || jobs.isBlank()) {
+            properties.setCompilerMode("native");
+        } else {
+            properties.setCompilerJobDirectory(jobs);
+        }
         properties.setExecutionTimeout(Duration.ofSeconds(2));
         runtime = new WasmRuntimeService(new WasmCompilationService(properties), properties);
     }
@@ -77,6 +83,22 @@ class WasmExecutionLimitTests {
 
         assertFalse(error instanceof ExecutionLimitException);
         assertEquals("WASM process exited with code 3", error.getMessage());
+    }
+
+    @Test
+    void retainsOutputAndStderrOnFailure() {
+        final var error = assertThrows(com.example.lgtmapp.service.ExecutionFailureException.class,
+                () -> runtime.execute("""
+                        #include <cstdio>
+                        int main() {
+                            std::puts("partial output");
+                            std::fputs("diagnostic", stderr);
+                            return 3;
+                        }
+                        """));
+
+        assertEquals("partial output\n", error.getOutput());
+        assertEquals("diagnostic", error.getStderr());
     }
 
     private void assertLimit(final Limit expected, final String code) {

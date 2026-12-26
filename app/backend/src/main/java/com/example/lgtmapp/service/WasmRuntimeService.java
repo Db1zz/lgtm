@@ -109,22 +109,31 @@ public class WasmRuntimeService {
         thread.setDaemon(true);
         thread.start();
 
-        final var failure = awaitFailure(task, thread, cancelled, timeout);
+        final Throwable failure;
+        try {
+            failure = awaitFailure(task, thread, cancelled, timeout);
+        } catch (final ExecutionLimitException e) {
+            throw new ExecutionLimitException(e.getLimit(), e.getMessage(), stdout.content(), stderr.content());
+        }
 
         if (stdout.isExceeded() || stderr.isExceeded()) {
             throw new ExecutionLimitException(Limit.OUTPUT_LIMIT_EXCEEDED,
-                    "Output limit exceeded: the program printed more than " + outputLimit.toBytes() + " bytes.");
+                    "Output limit exceeded: the program printed more than " + outputLimit.toBytes() + " bytes.",
+                    stdout.content(), stderr.content());
         }
 
         if (failure != null
                 && !(failure instanceof final WasiExitException exit && exit.exitCode() == 0)) {
             if (memoryRefused.get()) {
-                throw memoryLimitExceeded(wasmProperties);
+                final var limit = memoryLimitExceeded(wasmProperties);
+                throw new ExecutionLimitException(limit.getLimit(), limit.getMessage(), stdout.content(), stderr.content());
             }
             if (failure instanceof final WasiExitException exit) {
-                throw new RuntimeException("WASM process exited with code " + exit.exitCode(), failure);
+                throw new ExecutionFailureException("WASM process exited with code " + exit.exitCode(),
+                        stdout.content(), stderr.content(), failure);
             }
-            throw new RuntimeException("WASM execution failed: " + failure.getMessage(), failure);
+            throw new ExecutionFailureException("WASM execution failed: " + failure.getMessage(),
+                    stdout.content(), stderr.content(), failure);
         }
 
         return stdout.content();

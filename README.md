@@ -34,6 +34,13 @@ must enforce these restrictions:
 
 A program that exceeds one of these limits gets `422 Unprocessable Content` with an `application/problem+json` body. Its `code` property is `TIME_LIMIT_EXCEEDED`, `MEMORY_LIMIT_EXCEEDED` or `OUTPUT_LIMIT_EXCEEDED`, and `detail` is a readable message. The output limit applies to stdout and to stderr separately.
 
+Compilation runs in a separate container with no network, a read-only root filesystem, a 1 GiB
+container memory limit, and a 60-second default timeout. Linux Landlock confines the compiler's
+filesystem access to its toolchain and per-job temporary directory; Landlock ABI 3 or newer is
+required, and compilation fails closed if it is unavailable. The compiler can use up to 1 MiB of
+captured diagnostics per stream; longer diagnostics are explicitly truncated. Compiler and runtime
+errors show captured stdout and stderr separately in the frontend.
+
 ## Observability
 TODO
 
@@ -107,7 +114,7 @@ All service URLs are read server-side at runtime, so the same frontend build can
 | `IPFS_API_TIMEOUT` | `10s` | Spring Boot duration allowed for an IPFS upload. |
 | `IPFS_GATEWAY_URL` | `http://localhost:8081` | Browser-accessible gateway base URL, used by the backend to build links. For the required deployment, set `http://ipfs.lgtm.local` and route that hostname to the gateway. This URL is sent to browsers. |
 | `SERVER_PORT` | `8080` | Spring Boot listening port and launcher host port. Other standard Spring Boot environment variables, such as `SERVER_ADDRESS`, also work. |
-| `WASM_EMXX` | `em++` locally; Emscripten image path in the backend container | Emscripten C++ compiler executable or path. Paths supplied for containers must exist inside the container. |
+| `WASM_EMXX` | `em++` | Emscripten C++ compiler executable or path used only with `--native-compiler`. |
 | `WASM_COMPILATION_TIMEOUT` | `60s` | Spring Boot duration for the compiler timeout, e.g. `500ms` or `2m`. Must be at least `1ms`. |
 | `WASM_EXECUTION_TIMEOUT` | `5s` | Maximum run time of a submitted program. |
 | `WASM_MEMORY_LIMIT` | `10MB` | Maximum WebAssembly memory of a submitted program (code data, stack and heap), rounded down to 64KB. Between `64KB` and `2GB`; very small values leave no room for the C++ standard library. |
@@ -149,11 +156,18 @@ To evaluate dependencies and show exactly why components would run locally or in
 ./run-local-stack.sh --check
 ```
 
-The backend runs locally when JDK 25 or newer, the Maven wrapper, and Emscripten are available;
-otherwise it runs in a container on the private IPFS network. The frontend runs locally when Node 26
+The backend runs locally when JDK 25 or newer and the Maven wrapper are available;
+otherwise it runs in a container on the private IPFS network. Compilation uses the isolated
+compiler container in both cases. The frontend runs locally when Node 26
 and dependencies are available, or in a container otherwise. When only the frontend is containerized,
 the local backend listens on all interfaces by default so the container can reach it; use this
 development setup only on a trusted machine.
+
+On macOS, `./run-local-stack.sh --native-compiler` explicitly opts into the locally installed
+Emscripten compiler instead. It uses `sandbox-exec` to restrict filesystem and network access,
+but **cannot enforce a hard compiler memory limit**. Use this weaker mode only for trusted local
+development; it requires a local backend, Python, Node.js and Emscripten on the host. Native mode
+uses a fresh temporary compiler cache for each compilation, so compilation can be slower.
 
 Docker and Docker Compose are required. The launcher starts Kubo, PostgreSQL and Keycloak. Pressing Ctrl+C stops their Compose containers without removing them or their data in the `ipfs-data`, `postgres-data`, and `keycloak-db-data` volumes. To stop the infrastructure manually:
 

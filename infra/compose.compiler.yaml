@@ -1,0 +1,19 @@
+services:
+  compiler:
+    build:
+      context: ./app/backend
+      dockerfile: Compiler.Dockerfile
+    network_mode: none
+    read_only: true
+    user: "${COMPILER_UID}:${COMPILER_GID}"
+    mem_limit: 1g
+    memswap_limit: 1g
+    pids_limit: 64
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=536870912,mode=1777
+    volumes:
+      - "${COMPILER_JOB_DIR}:/jobs"

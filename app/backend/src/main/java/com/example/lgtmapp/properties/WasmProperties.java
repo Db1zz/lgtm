@@ -14,6 +14,8 @@ import java.time.Duration;
 @ConfigurationProperties(prefix = "wasm")
 public class WasmProperties {
     private String emxx = "em++";
+    private String compilerMode = "container";
+    private String compilerJobDirectory = "";
     private Duration compilationTimeout = Duration.ofSeconds(60);
     private Duration executionTimeout = Duration.ofSeconds(5);
     private DataSize memoryLimit = DataSize.ofMegabytes(10);

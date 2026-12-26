@@ -6,6 +6,8 @@ import com.example.lgtmapp.dto.CodeExecuteResponse;
 import com.example.lgtmapp.dto.IpfsLink;
 import com.example.lgtmapp.service.AccountService;
 import com.example.lgtmapp.service.IpfsService;
+import com.example.lgtmapp.service.ExecutionFailureException;
+import com.example.lgtmapp.service.ExecutionLimitException;
 import com.example.lgtmapp.service.SharedSnippetService;
 import com.example.lgtmapp.service.WasmRuntimeService;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,6 +24,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
 class WasmControllerTests {
     private final WasmRuntimeService runtime = mock(WasmRuntimeService.class);
@@ -100,6 +103,35 @@ class WasmControllerTests {
 
         assertEquals(400, response.getStatusCode().value());
         verify(ipfs, never()).publish(any(), any());
+    }
+
+    @Test
+    void includesCapturedStreamsInExecutionFailures() throws Exception {
+        when(runtime.execute("code")).thenThrow(
+                new ExecutionFailureException("WASM process exited with code 3", "partial output", "diagnostic"));
+        final var mvc = MockMvcBuilders.standaloneSetup(controller).build();
+
+        mvc.perform(post("/api/code/execute").session(session).param("uploadToIpfs", "false")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"langType\":\"C++\",\"body\":\"code\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("WASM process exited with code 3"))
+                .andExpect(jsonPath("$.output").value("partial output"))
+                .andExpect(jsonPath("$.stderr").value("diagnostic"));
+        verify(ipfs, never()).publish(any(), any());
+    }
+
+    @Test
+    void includesCapturedStreamsInLimitFailures() throws Exception {
+        when(runtime.execute("code")).thenThrow(new ExecutionLimitException(
+                ExecutionLimitException.Limit.TIME_LIMIT_EXCEEDED, "Time limit exceeded", "partial", "diagnostic"));
+        final var mvc = MockMvcBuilders.standaloneSetup(controller).build();
+
+        mvc.perform(post("/api/code/execute").session(session).param("uploadToIpfs", "false")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"langType\":\"C++\",\"body\":\"code\"}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("TIME_LIMIT_EXCEEDED"))
+                .andExpect(jsonPath("$.output").value("partial"))
+                .andExpect(jsonPath("$.stderr").value("diagnostic"));
     }
 
     @Test

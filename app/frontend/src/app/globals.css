@@ -450,6 +450,11 @@ button { cursor: pointer; }
   color: #ff9e9e;
 }
 
+.error-output pre + strong {
+  display: block;
+  margin-top: 20px;
+}
+
 .share-link {
   margin: 0 24px 24px;
   padding: 12px;

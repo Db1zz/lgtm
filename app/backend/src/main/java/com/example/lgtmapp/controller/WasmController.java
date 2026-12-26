@@ -4,6 +4,7 @@ import com.example.lgtmapp.dto.CodeExecuteRequest;
 import com.example.lgtmapp.dto.CodeExecuteResponse;
 import com.example.lgtmapp.service.AccountService;
 import com.example.lgtmapp.service.ExecutionLimitException;
+import com.example.lgtmapp.service.ExecutionFailureException;
 import com.example.lgtmapp.service.IpfsService;
 import com.example.lgtmapp.service.SharedSnippetService;
 import com.example.lgtmapp.service.WasmRuntimeService;
@@ -47,7 +48,7 @@ public class WasmController {
                         ? publish(request.body(), output, account)
                         : new CodeExecuteResponse(output, null, null, null));
             }
-        } catch (final ExecutionLimitException e) {
+        } catch (final ExecutionFailureException e) {
             throw e;
         } catch (final Exception e) {
             return ResponseEntity.badRequest().body("Fatal error: " + e.getMessage());
@@ -80,6 +81,17 @@ public class WasmController {
         final var problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, e.getMessage());
         problem.setTitle(e.getLimit().getTitle());
         problem.setProperty("code", e.getLimit().name());
+        problem.setProperty("output", e.getOutput());
+        problem.setProperty("stderr", e.getStderr());
+        return problem;
+    }
+
+    @ExceptionHandler(ExecutionFailureException.class)
+    public ProblemDetail handleExecutionFailure(final ExecutionFailureException e) {
+        final var problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.getMessage());
+        problem.setTitle("Execution failed");
+        problem.setProperty("output", e.getOutput());
+        problem.setProperty("stderr", e.getStderr());
         return problem;
     }
 }
