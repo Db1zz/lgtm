@@ -3,6 +3,7 @@ package com.example.lgtmapp;
 import com.example.lgtmapp.properties.WasmProperties;
 import com.example.lgtmapp.service.ExecutionLimitException;
 import com.example.lgtmapp.service.ExecutionLimitException.Limit;
+import com.example.lgtmapp.service.ExecutionTelemetry;
 import com.example.lgtmapp.service.WasmCompilationService;
 import com.example.lgtmapp.service.WasmRuntimeService;
 import org.junit.jupiter.api.Test;
@@ -28,7 +29,8 @@ class WasmExecutionLimitTests {
             properties.setCompilerJobDirectory(jobs);
         }
         properties.setExecutionTimeout(Duration.ofSeconds(2));
-        runtime = new WasmRuntimeService(new WasmCompilationService(properties), properties);
+        runtime = new WasmRuntimeService(new WasmCompilationService(properties), properties,
+                new ExecutionTelemetry());
     }
 
     @Test

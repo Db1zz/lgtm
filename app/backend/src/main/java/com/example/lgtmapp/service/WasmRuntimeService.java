@@ -16,6 +16,7 @@ import com.dylibso.chicory.wasm.types.ValType;
 import com.example.lgtmapp.properties.WasmProperties;
 import com.example.lgtmapp.service.ExecutionLimitException.Limit;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.nio.file.Files;
@@ -31,10 +32,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class WasmRuntimeService {
 
     private final WasmCompilationService wasmCompilationService;
     private final WasmProperties wasmProperties;
+    private final ExecutionTelemetry telemetry;
 
     public String execute(final String rawCode) throws Exception {
 
@@ -50,9 +53,38 @@ public class WasmRuntimeService {
         );
 
         try {
-            wasmCompilationService.compile(rawCode, execPath);
+            final var compilation = telemetry.startSpan("code.compile");
+            final var compilationScope = compilation.makeCurrent();
+            try (compilationScope) {
+                log.info("Compilation started");
+                try {
+                    wasmCompilationService.compile(rawCode, execPath);
+                    log.info("Compilation finished");
+                } catch (final Exception e) {
+                    telemetry.failed(compilation, e);
+                    log.warn("Compilation failed: {}", e.getClass().getSimpleName());
+                    throw e;
+                }
+            } finally {
+                compilation.end();
+            }
 
-            return run(Parser.parse(execPath));
+            final var execution = telemetry.startSpan("code.execute");
+            final var executionScope = execution.makeCurrent();
+            try (executionScope) {
+                log.info("WASM execution started");
+                try {
+                    final var output = run(Parser.parse(execPath));
+                    log.info("WASM execution finished");
+                    return output;
+                } catch (final Exception e) {
+                    telemetry.failed(execution, e);
+                    log.warn("WASM execution failed: {}", e.getClass().getSimpleName());
+                    throw e;
+                }
+            } finally {
+                execution.end();
+            }
 
         } finally {
             Files.deleteIfExists(execPath);

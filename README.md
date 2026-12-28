@@ -42,7 +42,9 @@ captured diagnostics per stream; longer diagnostics are explicitly truncated. Co
 errors show captured stdout and stderr separately in the frontend.
 
 ## Observability
-TODO
+See [Browsing Grafana](observability/README.md#browsing-grafana) for dashboard,
+trace and log navigation. The [observability README](observability/README.md)
+also describes the local stack and backend instrumentation.
 
 ## Configuration
 
@@ -172,10 +174,14 @@ but **cannot enforce a hard compiler memory limit**. Use this weaker mode only f
 development; it requires a local backend, Python, Node.js and Emscripten on the host. Native mode
 uses a fresh temporary compiler cache for each compilation, so compilation can be slower.
 
-Docker and Docker Compose are required. The launcher starts Kubo, PostgreSQL and Keycloak. Pressing Ctrl+C stops their Compose containers without removing them or their data in the `ipfs-data`, `postgres-data`, and `keycloak-db-data` volumes. To stop the infrastructure manually:
+Docker and Docker Compose are required. The launcher starts Kubo, PostgreSQL, Keycloak and
+observability, and enables backend telemetry. Grafana is available at `http://localhost:3300`;
+its generated admin password is stored in the ignored `.env.grafana` file. Pressing Ctrl+C
+stops the Compose containers without removing them or their data. To stop the infrastructure manually:
 
 ```bash
 docker compose stop ipfs postgres keycloak keycloak-db
+docker compose --env-file .env.grafana -f observability/compose.yaml stop observability
 ```
 
 By default the gateway listens locally on port 8081; swarm TCP and UDP port 4001 are exposed for peer connectivity. The local-backend Compose override binds Kubo RPC and PostgreSQL to host loopback only; the base Compose configuration does not publish either port.

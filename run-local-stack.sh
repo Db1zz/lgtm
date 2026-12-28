@@ -13,6 +13,7 @@ STARTED_CONTAINERS=()
 CHECK_ONLY=false
 COMPOSE_STARTED=false
 COMPILER_STARTED=false
+OBSERVABILITY_STARTED=false
 NATIVE_COMPILER=false
 LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/lgtm-stack.XXXXXX")"
 BACKEND_LOG="$LOG_DIR/backend.log"
@@ -43,6 +44,11 @@ for argument in "$@"; do
 done
 
 cleanup() {
+  if [[ "$OBSERVABILITY_STARTED" == true ]]; then
+    if ! docker compose -f "$ROOT_DIR/observability/compose.yaml" stop observability; then
+      echo "Error: could not stop observability." >&2
+    fi
+  fi
   if [[ "$COMPILER_STARTED" == true ]]; then
     if ! docker compose "${COMPOSE_ARGS[@]}" stop compiler; then
       echo "Error: could not stop the compiler sandbox." >&2
@@ -65,7 +71,7 @@ cleanup() {
     wait "$pid" 2>/dev/null || true
   done
 
-  rm -f "$BACKEND_LOG" "$FRONTEND_LOG"
+  rm -f "$BACKEND_LOG" "$FRONTEND_LOG" "$LOG_DIR/backend-otel.env"
   if [[ -n "${COMPILER_JOB_DIR:-}" && -d "$COMPILER_JOB_DIR" ]]; then
     rm -f "$COMPILER_JOB_DIR/.lock" "$COMPILER_JOB_DIR/.worker-ready"
     if ! rmdir "$COMPILER_JOB_DIR"; then
@@ -250,6 +256,7 @@ ensure_docker
 
 echo "Local dependency evaluation:"
 echo "  IPFS:     Docker Compose"
+echo "  Grafana:  Docker Compose"
 echo "  Backend:  $BACKEND_MODE"
 if [[ "$BACKEND_MODE" == "container" ]]; then
   for reason in "${BACKEND_REASONS[@]}"; do
@@ -280,6 +287,8 @@ fi
 
 BACKEND_PORT="${SERVER_PORT:-8080}"
 FRONTEND_PORT="${PORT:-3000}"
+GRAFANA_PORT="${GRAFANA_PORT:-3300}"
+OTEL_PORT="${OTEL_PORT:-4318}"
 if [[ "$BACKEND_MODE" == "container" ]] && docker container inspect "$BACKEND_CONTAINER" >/dev/null 2>&1; then
   echo "Error: container $BACKEND_CONTAINER already exists; stop or rename it before starting." >&2
   exit 1
@@ -298,6 +307,7 @@ if [[ ! -e "$ROOT_DIR/.env.local-stack" ]]; then
   : > "$RESET_MARKER"
 fi
 configure_local_environment "$ROOT_DIR/.env.local-stack"
+configure_grafana_password "$ROOT_DIR/.env.grafana"
 export AUTH_FRONTEND_URL="${AUTH_FRONTEND_URL:-http://localhost:$FRONTEND_PORT}"
 BACKEND_COOKIE_SECURE=true
 if [[ "$AUTH_FRONTEND_URL" =~ ^http://(localhost|127[.]0[.]0[.]1)(:[0-9]+)?/?$ ]]; then
@@ -311,6 +321,28 @@ fi
 echo "Starting IPFS, PostgreSQL, and Keycloak..."
 COMPOSE_STARTED=true
 docker compose "${COMPOSE_ARGS[@]}" up -d ipfs postgres keycloak
+echo "Starting observability..."
+OBSERVABILITY_STARTED=true
+docker compose -f "$ROOT_DIR/observability/compose.yaml" up -d observability
+OBSERVABILITY_CONTAINER="$(docker compose -f "$ROOT_DIR/observability/compose.yaml" ps -q observability)"
+if [[ -z "$OBSERVABILITY_CONTAINER" ]]; then
+  echo "Error: observability container was not started." >&2
+  exit 1
+fi
+OBSERVABILITY_READY=false
+for _ in {1..120}; do
+  OBSERVABILITY_HEALTH="$(docker inspect --format '{{.State.Health.Status}}' "$OBSERVABILITY_CONTAINER")"
+  case "$OBSERVABILITY_HEALTH" in
+    healthy) OBSERVABILITY_READY=true; break ;;
+    unhealthy) break ;;
+  esac
+  sleep 1
+done
+if [[ "$OBSERVABILITY_READY" != true ]]; then
+  echo "Error: observability did not become ready." >&2
+  docker compose -f "$ROOT_DIR/observability/compose.yaml" logs observability >&2
+  exit 1
+fi
 if [[ "$NATIVE_COMPILER" != true ]]; then
   COMPILER_STARTED=true
   docker compose "${COMPOSE_ARGS[@]}" up -d --build compiler
@@ -353,7 +385,13 @@ IDENTITY_NETWORK="${LGTM_DOCKER_NETWORK:-lgtm-local}-identity"
 if [[ "$BACKEND_MODE" == "container" ]]; then
   echo "Building backend container..."
   docker build --platform "${BACKEND_DOCKER_PLATFORM:-linux/amd64}" -t lgtm-backend:local "$BACKEND_DIR"
-  BACKEND_ENV_ARGS=()
+  printf '%s\n' \
+    'OTEL_SERVICE_NAME=lgtm-backend' \
+    'OTEL_EXPORTER_OTLP_ENDPOINT=http://observability:4318' \
+    'OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf' \
+    'OTEL_METRIC_EXPORT_INTERVAL=10000' \
+    'OTEL_TRACES_SAMPLER=always_on' > "$LOG_DIR/backend-otel.env"
+  BACKEND_ENV_ARGS=(--env-file "$LOG_DIR/backend-otel.env")
   if [[ -n "${BACKEND_ENV_FILE:-}" ]]; then
     BACKEND_ENV_ARGS+=(--env-file "$BACKEND_ENV_FILE")
   fi
@@ -400,6 +438,21 @@ if [[ "$BACKEND_MODE" == "container" ]]; then
   if [[ -n "${JAVA_TOOL_OPTIONS+x}" ]]; then
     BACKEND_ENV_ARGS+=(--env "JAVA_TOOL_OPTIONS=$JAVA_TOOL_OPTIONS")
   fi
+  if [[ -n "${OTEL_SERVICE_NAME+x}" ]]; then
+    BACKEND_ENV_ARGS+=(--env OTEL_SERVICE_NAME)
+  fi
+  if [[ -n "${OTEL_EXPORTER_OTLP_ENDPOINT+x}" ]]; then
+    BACKEND_ENV_ARGS+=(--env OTEL_EXPORTER_OTLP_ENDPOINT)
+  fi
+  if [[ -n "${OTEL_EXPORTER_OTLP_PROTOCOL+x}" ]]; then
+    BACKEND_ENV_ARGS+=(--env OTEL_EXPORTER_OTLP_PROTOCOL)
+  fi
+  if [[ -n "${OTEL_METRIC_EXPORT_INTERVAL+x}" ]]; then
+    BACKEND_ENV_ARGS+=(--env OTEL_METRIC_EXPORT_INTERVAL)
+  fi
+  if [[ -n "${OTEL_TRACES_SAMPLER+x}" ]]; then
+    BACKEND_ENV_ARGS+=(--env OTEL_TRACES_SAMPLER)
+  fi
   if [[ -n "${IPFS_API_TIMEOUT+x}" ]]; then
     BACKEND_ENV_ARGS+=(--env "IPFS_API_TIMEOUT=$IPFS_API_TIMEOUT")
   fi
@@ -420,13 +473,14 @@ if [[ "$BACKEND_MODE" == "container" ]]; then
     --publish "127.0.0.1:$BACKEND_PORT:$BACKEND_PORT" \
     --network "$IPFS_NETWORK" \
     --mount "type=bind,src=$COMPILER_JOB_DIR,dst=/compiler-jobs" \
+    --entrypoint java \
     --env "AUTH_COOKIE_SECURE=$BACKEND_COOKIE_SECURE" \
     "${BACKEND_IPFS_ARGS[@]}" \
     "${BACKEND_ENV_ARGS[@]}" \
     --env "WASM_COMPILER_JOB_DIRECTORY=/compiler-jobs" \
     --env "WASM_COMPILER_MODE=container" \
     --env "SERVER_PORT=$BACKEND_PORT" \
-    lgtm-backend:local >/dev/null
+    lgtm-backend:local -javaagent:/app/opentelemetry-javaagent.jar -jar /app/app.jar >/dev/null
   STARTED_CONTAINERS+=("$BACKEND_CONTAINER")
   docker network connect "$IDENTITY_NETWORK" "$BACKEND_CONTAINER"
   docker start "$BACKEND_CONTAINER" >/dev/null
@@ -435,6 +489,17 @@ if [[ "$BACKEND_MODE" == "container" ]]; then
   PIDS+=("$!")
 else
   echo "Starting backend locally..."
+  echo "Preparing the OpenTelemetry Java agent..."
+  (
+    cd "$BACKEND_DIR"
+    export JAVA_HOME="$JAVA_HOME_LOCAL"
+    export PATH="$JAVA_HOME/bin:$PATH"
+    ./mvnw -q dependency:copy@copy-opentelemetry-agent
+  )
+  if [[ ! -f "$BACKEND_DIR/target/opentelemetry-javaagent.jar" ]]; then
+    echo "Error: OpenTelemetry Java agent was not installed." >&2
+    exit 1
+  fi
   (
     cd "$BACKEND_DIR"
     export JAVA_HOME="$JAVA_HOME_LOCAL"
@@ -456,7 +521,12 @@ else
     export DATABASE_URL="${DATABASE_URL:-jdbc:postgresql://127.0.0.1:$DATABASE_PORT/lgtm}"
     export IPFS_API_URL="${IPFS_API_URL:-http://127.0.0.1:$IPFS_API_PORT}"
     export IPFS_GATEWAY_URL="${IPFS_GATEWAY_URL:-http://localhost:$GATEWAY_PORT}"
-    exec ./mvnw spring-boot:run
+    export OTEL_SERVICE_NAME="${OTEL_SERVICE_NAME:-lgtm-backend}"
+    export OTEL_EXPORTER_OTLP_ENDPOINT="${OTEL_EXPORTER_OTLP_ENDPOINT:-http://127.0.0.1:$OTEL_PORT}"
+    export OTEL_EXPORTER_OTLP_PROTOCOL="${OTEL_EXPORTER_OTLP_PROTOCOL:-http/protobuf}"
+    export OTEL_METRIC_EXPORT_INTERVAL="${OTEL_METRIC_EXPORT_INTERVAL:-10000}"
+    export OTEL_TRACES_SAMPLER="${OTEL_TRACES_SAMPLER:-always_on}"
+    exec ./mvnw spring-boot:run "-Dspring-boot.run.agents=$BACKEND_DIR/target/opentelemetry-javaagent.jar"
   ) >"$BACKEND_LOG" 2>&1 &
   BACKEND_PID="$!"
   PIDS+=("$BACKEND_PID")
@@ -541,6 +611,7 @@ echo ""
 echo "Frontend: http://localhost:$FRONTEND_PORT"
 echo "Backend:  http://localhost:$BACKEND_PORT"
 echo "IPFS:     ${IPFS_GATEWAY_URL:-http://localhost:$GATEWAY_PORT}"
+echo "Grafana:  http://localhost:$GRAFANA_PORT (user: admin)"
 echo "Press Ctrl+C to stop the stack."
 print_log_headers
 

@@ -1,0 +1,61 @@
+{
+  "uid": "lgtm-traces",
+  "title": "Execution traces",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "time": { "from": "now-1h", "to": "now" },
+  "panels": [
+    {
+      "id": 1, "type": "timeseries", "title": "Longest execution per interval",
+      "description": "Exemplars link recorded execution durations to their traces.",
+      "gridPos": { "x": 0, "y": 0, "w": 24, "h": 9 },
+      "datasource": { "type": "tempo", "uid": "tempo" },
+      "targets": [{
+        "refId": "A", "queryType": "traceql", "metricsQueryType": "range",
+        "query": "{ span.lgtm.operation = \"execution\" } | max_over_time(span:duration) with (exemplars=true)"
+      }],
+      "fieldConfig": { "defaults": { "unit": "s", "min": 0 }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" } }
+    },
+    {
+      "id": 2, "type": "stat", "title": "Mean execution duration",
+      "gridPos": { "x": 0, "y": 9, "w": 12, "h": 5 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{
+        "refId": "A",
+        "expr": "sum(lgtm_execution_duration_seconds_sum) / sum(lgtm_execution_duration_seconds_count)",
+        "instant": true
+      }],
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] } }
+    },
+    {
+      "id": 3, "type": "stat", "title": "Longest execution duration",
+      "gridPos": { "x": 12, "y": 9, "w": 12, "h": 5 },
+      "datasource": { "type": "tempo", "uid": "tempo" },
+      "targets": [{
+        "refId": "A", "queryType": "traceql", "metricsQueryType": "range",
+        "query": "{ span.lgtm.operation = \"execution\" } | max_over_time(span:duration)"
+      }],
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["max"] } }
+    },
+    {
+      "id": 4, "type": "table", "title": "Slow executions in sampled search results",
+      "description": "Tempo returns up to 100 matching traces, not necessarily the globally slowest. Select a trace to inspect its spans and correlated logs.",
+      "gridPos": { "x": 0, "y": 14, "w": 24, "h": 10 },
+      "datasource": { "type": "tempo", "uid": "tempo" },
+      "targets": [{
+        "refId": "A", "queryType": "traceql", "limit": 100,
+        "query": "{ span.lgtm.operation = \"execution\" }"
+      }],
+      "transformations": [
+        { "id": "sortBy", "options": { "fields": {}, "sort": [{ "field": "Duration", "desc": true }] } },
+        { "id": "limit", "options": { "limitField": 10 } }
+      ],
+      "fieldConfig": { "defaults": {}, "overrides": [] },
+      "options": { "showHeader": true }
+    }
+  ]
+}

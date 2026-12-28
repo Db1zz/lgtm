@@ -34,6 +34,7 @@ public class SharedSnippetService {
     private final Clock clock;
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transactions;
+    private final ExecutionTelemetry telemetry;
     private Instant lastImport = Instant.EPOCH;
 
     public record Summary(UUID id, String cid, Instant savedAt, String username, Boolean guest, boolean owned) {}
@@ -47,7 +48,23 @@ public class SharedSnippetService {
             return Objects.requireNonNull(transactions.execute(status -> {
                 lockPins();
                 publishing.set(true);
-                final var link = ipfs.publish(code, output);
+                final var upload = telemetry.startSpan("ipfs.upload");
+                final IpfsLink link;
+                final var uploadScope = upload.makeCurrent();
+                try (uploadScope) {
+                    log.info("IPFS upload started");
+                    try {
+                        link = ipfs.publish(code, output);
+                        upload.setAttribute("ipfs.cid", link.cid());
+                        log.info("IPFS upload finished");
+                    } catch (final RuntimeException e) {
+                        telemetry.failed(upload, e);
+                        log.warn("IPFS upload failed: {}", e.getClass().getSimpleName());
+                        throw e;
+                    }
+                } finally {
+                    upload.end();
+                }
                 published.set(link);
                 snippets.save(new SharedSnippetEntity(null, owner.id(), link.cid(), clock.instant(), false));
                 return new CodeExecuteResponse(output, link.cid(), link.gatewayUrl(), null);

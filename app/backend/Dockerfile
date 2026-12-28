@@ -19,6 +19,7 @@ ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75"
 WORKDIR /app
 
 COPY --from=jar-build --chown=appuser:appuser /workspace/target/lgtm-app-*.jar app.jar
+COPY --from=jar-build --chown=appuser:appuser /workspace/target/opentelemetry-javaagent.jar opentelemetry-javaagent.jar
 
 EXPOSE 8080
 

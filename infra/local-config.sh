@@ -23,6 +23,51 @@ load_google_credentials() {
   export GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET
 }
 
+configure_grafana_password() {
+  local config_file="$1"
+  local temporary password stored
+
+  if [[ -n "${GRAFANA_ADMIN_PASSWORD:-}" ]]; then
+    export GRAFANA_ADMIN_PASSWORD
+    return
+  fi
+  if [[ -L "$config_file" || ( -e "$config_file" && ! -f "$config_file" ) ]]; then
+    echo "Error: Grafana credential file must be a regular file, not a symlink." >&2
+    return 1
+  fi
+  if [[ ! -e "$config_file" ]]; then
+    if ! command -v openssl >/dev/null 2>&1; then
+      echo "Error: OpenSSL is required to generate the Grafana password." >&2
+      return 1
+    fi
+    temporary="$(mktemp "${config_file}.XXXXXX")"
+    chmod 600 "$temporary"
+    if ! password="$(openssl rand -hex 32)" ||
+       ! printf 'GRAFANA_ADMIN_PASSWORD=%s\n' "$password" > "$temporary"; then
+      rm -f "$temporary"
+      echo "Error: could not generate the Grafana password." >&2
+      return 1
+    fi
+    if ! ln "$temporary" "$config_file" 2>/dev/null && [[ ! -f "$config_file" ]]; then
+      rm -f "$temporary"
+      echo "Error: could not save the Grafana password." >&2
+      return 1
+    fi
+    rm -f "$temporary"
+  fi
+  if [[ ! -f "$config_file" || -L "$config_file" ]]; then
+    echo "Error: Grafana credential file must be a regular file, not a symlink." >&2
+    return 1
+  fi
+  chmod 600 "$config_file"
+  stored="$(< "$config_file")"
+  if [[ ! "$stored" =~ ^GRAFANA_ADMIN_PASSWORD=[0-9a-f]{64}$ ]]; then
+    echo "Error: invalid Grafana credential file; restore it from backup." >&2
+    return 1
+  fi
+  export GRAFANA_ADMIN_PASSWORD="${stored#*=}"
+}
+
 reset_local_databases() {
   local compose_file="$1"
   local project volume logical_name volumes

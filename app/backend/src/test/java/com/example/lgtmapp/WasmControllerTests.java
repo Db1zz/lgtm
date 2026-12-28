@@ -6,6 +6,7 @@ import com.example.lgtmapp.dto.CodeExecuteResponse;
 import com.example.lgtmapp.service.AccountService;
 import com.example.lgtmapp.service.ExecutionFailureException;
 import com.example.lgtmapp.service.ExecutionLimitException;
+import com.example.lgtmapp.service.ExecutionTelemetry;
 import com.example.lgtmapp.service.SharedSnippetService;
 import com.example.lgtmapp.service.WasmRuntimeService;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,7 +29,7 @@ class WasmControllerTests {
     private final WasmRuntimeService runtime = mock(WasmRuntimeService.class);
     private final AccountService accounts = mock(AccountService.class);
     private final SharedSnippetService snippets = mock(SharedSnippetService.class);
-    private final WasmController controller = new WasmController(runtime, accounts, snippets);
+    private final WasmController controller = new WasmController(runtime, accounts, snippets, new ExecutionTelemetry());
     private final MockHttpSession session = new MockHttpSession();
     private final AccountService.Account guest =
             new AccountService.Account(UUID.randomUUID(), "Guest", null, Instant.now(), null);
@@ -103,6 +104,14 @@ class WasmControllerTests {
 
         assertEquals(400, response.getStatusCode().value());
         verify(snippets, never()).publish(any(), any(), any());
+    }
+
+    @Test
+    void missingLanguageStillReturnsBadRequest() {
+        final var response = controller.execute(new CodeExecuteRequest(null, "code"), false, session);
+
+        assertEquals(400, response.getStatusCode().value());
+        assertTrue(response.getBody().toString().startsWith("Fatal error: "));
     }
 
     @Test

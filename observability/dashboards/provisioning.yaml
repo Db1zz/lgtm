@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: lgtm-app
+    type: file
+    disableDeletion: false
+    options:
+      path: /otel-lgtm/grafana/conf/provisioning/dashboards/custom

@@ -4,11 +4,15 @@ import com.example.lgtmapp.dto.CodeExecuteRequest;
 import com.example.lgtmapp.dto.CodeExecuteResponse;
 import com.example.lgtmapp.service.AccountService;
 import com.example.lgtmapp.service.ExecutionLimitException;
+import com.example.lgtmapp.service.ExecutionTelemetry;
 import com.example.lgtmapp.service.ExecutionFailureException;
 import com.example.lgtmapp.service.SharedSnippetService;
 import com.example.lgtmapp.service.WasmRuntimeService;
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.StatusCode;
 import jakarta.servlet.http.HttpSession;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -22,10 +26,12 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/code")
 @RequiredArgsConstructor
+@Slf4j
 public class WasmController {
     private final WasmRuntimeService wasmRuntimeService;
     private final AccountService accountService;
     private final SharedSnippetService snippets;
+    private final ExecutionTelemetry telemetry;
 
     @PostMapping("/execute")
     public ResponseEntity<Object> execute(
@@ -39,10 +45,29 @@ public class WasmController {
         }
         try {
             if (request.langType().equalsIgnoreCase("C++")) {
-                final var output = wasmRuntimeService.execute(request.body());
-                return ResponseEntity.ok(uploadToIpfs
-                        ? snippets.publish(account, request.body(), output)
-                        : new CodeExecuteResponse(output, null, null, null));
+                final var start = System.nanoTime();
+                var success = false;
+                try {
+                    telemetry.identifyCode(request.body());
+                    log.info("Code execution started");
+                    final var output = wasmRuntimeService.execute(request.body());
+                    success = true;
+                    final var result = uploadToIpfs
+                            ? snippets.publish(account, request.body(), output)
+                            : new CodeExecuteResponse(output, null, null, null);
+                    if (result.cid() != null) Span.current().setAttribute("ipfs.cid", result.cid());
+                    if (result.ipfsError() != null) {
+                        Span.current().setStatus(StatusCode.ERROR);
+                    }
+                    log.info("Code execution finished");
+                    return ResponseEntity.ok(result);
+                } catch (final Exception e) {
+                    telemetry.failed(Span.current(), e);
+                    log.warn("Code execution failed: {}", e.getClass().getSimpleName());
+                    throw e;
+                } finally {
+                    telemetry.completed(success, start);
+                }
             }
         } catch (final ExecutionFailureException e) {
             throw e;
