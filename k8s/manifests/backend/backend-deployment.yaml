@@ -17,6 +17,6 @@ spec:
     spec:
       containers:
       - name: backend
-        image: ghcr.io/db1zz/lgtm-backend:latest
+        image: ghcr.io/db1zz/lgtm-backend:0.0.5
         ports:
         - containerPort: 8080
