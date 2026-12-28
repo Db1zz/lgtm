@@ -94,8 +94,6 @@ echo "[5/5] Installing Argo CD..."
 helm upgrade --install "$ARGO_RELEASE" argo/argo-cd \
     --namespace "$ARGO_NAMESPACE" \
     --create-namespace \
-    --wait \
-    --timeout 10m
 
 echo ""
 echo "======================================"
