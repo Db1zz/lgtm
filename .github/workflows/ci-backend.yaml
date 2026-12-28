@@ -31,7 +31,7 @@ env:
 
 jobs:
   verify-and-publish:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
 
     steps:
       - name: Checkout
@@ -160,6 +160,7 @@ jobs:
         with:
           context: app/backend
           file: app/backend/Dockerfile
+          platforms: linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

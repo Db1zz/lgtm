@@ -214,6 +214,10 @@ After a frontend production build, run `node --test app/frontend/tests/runtime-c
 
 The local checks do not certify the subject's eventual deployment or acceptance on a clean VM.
 
+Backend and frontend CI build on native ARM64 runners and publish `linux/arm64`-only images.
+These images are intended for ARM64 deployments, not AMD64 nodes. Existing release images
+retain their original architecture until rebuilt using the updated workflows.
+
 On a published release, the backend workflow publishes `ghcr.io/<owner>/lgtm-compiler` for
 `linux/amd64` and `linux/arm64` when the compiler Dockerfile, worker, or backend Docker build
 ignore file differs from the preceding release tag. The new image receives the release tag and
