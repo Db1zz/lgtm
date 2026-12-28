@@ -217,8 +217,20 @@ The local checks do not certify the subject's eventual deployment or acceptance 
 On a published release, the backend workflow publishes `ghcr.io/<owner>/lgtm-compiler` for
 `linux/amd64` and `linux/arm64` when the compiler Dockerfile, worker, or backend Docker build
 ignore file differs from the preceding release tag. The new image receives the release tag and
-`latest`; unchanged releases do not receive a new compiler image tag. Manual workflow runs do
-not publish the compiler image.
+`latest`; unchanged releases do not receive a new compiler image tag. Manual backend workflow
+runs do not publish the compiler image unless `publish_compiler` or `compiler_only` is explicitly
+enabled with an existing release tag. `publish_compiler` publishes only when the compiler inputs
+changed; `compiler_only` always publishes the compiler and does not publish the backend image.
+
+To recover the missed compiler image for release `0.0.5`, first merge these workflow changes to
+`main`, then dispatch a new run (rerunning the old job uses the old workflow):
+
+```bash
+gh workflow run ci-backend.yaml --ref main \
+  -f release_tag=0.0.5 -f compiler_only=true
+```
+
+This may move the compiler `latest` tag back to `0.0.5` if a newer compiler image already exists.
 
 If Docker is stopped, the script starts Docker Desktop or the available Docker runtime. If Docker is missing or cannot be started, the script exits with an error.
 

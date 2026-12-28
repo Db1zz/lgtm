@@ -133,7 +133,8 @@ jobs:
           gh workflow run ci-backend.yaml \
             --repo "$GITHUB_REPOSITORY" \
             --ref main \
-            --field "release_tag=$RELEASE_VERSION"
+            --field "release_tag=$RELEASE_VERSION" \
+            --field "publish_compiler=true"
 
           run_id=""
           for attempt in $(seq 1 60); do

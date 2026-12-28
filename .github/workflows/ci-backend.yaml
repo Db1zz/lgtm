@@ -10,6 +10,16 @@ on:
         description: "Backend release tag (for example 0.0.1)"
         required: false
         type: string
+      publish_compiler:
+        description: "Publish the compiler if changed (requires a release tag)"
+        required: false
+        type: boolean
+        default: false
+      compiler_only:
+        description: "Publish only the compiler, even if unchanged (requires a release tag)"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -29,6 +39,21 @@ jobs:
         with:
           ref: ${{ inputs.release_tag || github.event.release.tag_name || github.ref }}
           fetch-depth: 0
+
+      - name: Validate compiler publishing request
+        if: github.event_name == 'workflow_dispatch' && (inputs.publish_compiler || inputs.compiler_only)
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          if [[ -z "$RELEASE_TAG" ]] || ! release_commit=$(git rev-parse --verify --quiet "refs/tags/${RELEASE_TAG}^{commit}"); then
+            echo "::error::Publishing the compiler requires an existing release tag"
+            exit 1
+          fi
+          if [[ "$release_commit" != "$(git rev-parse HEAD)" ]]; then
+            echo "::error::Checkout does not match release tag $RELEASE_TAG"
+            exit 1
+          fi
 
       - name: Resolve image tag
         id: image_tag
@@ -59,9 +84,19 @@ jobs:
 
       - name: Detect compiler image changes
         id: compiler_changes
-        if: github.event_name == 'release' && github.event.action == 'published'
+        if: >-
+          (github.event_name == 'release' && github.event.action == 'published') ||
+          (github.event_name == 'workflow_dispatch' && (inputs.publish_compiler || inputs.compiler_only))
         shell: bash
+        env:
+          COMPILER_ONLY: ${{ inputs.compiler_only }}
         run: |
+          if [[ "$COMPILER_ONLY" == "true" ]]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "Publishing compiler image as explicitly requested"
+            exit 0
+          fi
+
           parents=$(git rev-list --parents -n 1 HEAD)
           previous=""
           if [[ "$parents" == *" "* ]]; then
@@ -95,6 +130,7 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Set image reference
+        if: ${{ !inputs.compiler_only }}
         id: image
         shell: bash
         run: |
@@ -102,6 +138,7 @@ jobs:
           echo "repository=ghcr.io/${owner}/${IMAGE_NAME}" >> "$GITHUB_OUTPUT"
 
       - name: Extract image metadata
+        if: ${{ !inputs.compiler_only }}
         id: meta
         uses: docker/metadata-action@v5
         with:
@@ -118,6 +155,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push
+        if: ${{ !inputs.compiler_only }}
         uses: docker/build-push-action@v6
         with:
           context: app/backend
@@ -176,6 +214,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Write image details
+        if: ${{ !inputs.compiler_only }}
         shell: bash
         env:
           IMAGE_REPOSITORY: ${{ steps.image.outputs.repository }}
