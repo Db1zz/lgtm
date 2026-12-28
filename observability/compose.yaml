@@ -15,6 +15,7 @@ services:
       - "127.0.0.1:${OTEL_PORT:-4318}:4318"
     volumes:
       - observability-data:/data
+      - ./datasources.yaml:/otel-lgtm/grafana/conf/provisioning/datasources/grafana-datasources.yaml:ro
       - ./dashboards/provisioning.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/custom.yaml:ro
       - ./dashboards:/otel-lgtm/grafana/conf/provisioning/dashboards/custom:ro
     healthcheck:

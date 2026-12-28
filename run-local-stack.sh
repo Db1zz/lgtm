@@ -246,6 +246,8 @@ if ! command -v npm >/dev/null 2>&1; then
 fi
 if [[ ! -d "$FRONTEND_DIR/node_modules" ]]; then
   FRONTEND_REASONS+=("Frontend dependencies are not installed (node_modules is missing)")
+elif [[ ! -f "$FRONTEND_DIR/node_modules/geist/package.json" || ! -f "$FRONTEND_DIR/node_modules/monaco-editor/min/vs/loader.js" ]]; then
+  FRONTEND_REASONS+=("Frontend dependencies are incomplete (run npm ci in app/frontend)")
 fi
 
 if [[ ${#FRONTEND_REASONS[@]} -eq 0 ]]; then

@@ -20,7 +20,11 @@ Open [http://localhost:3000](http://localhost:3000) with your browser to see the
 
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Monaco and Geist are served locally. `npm run dev` and `npm run build` copy the
+installed Monaco distribution into the ignored `public/monaco` directory.
+`MONACO_VS_URL` can override its browser-facing asset URL at runtime.
+The locally served sign-in button is a
+[pre-approved Google asset](https://developers.google.com/identity/branding-guidelines).
 
 ## Learn More
 

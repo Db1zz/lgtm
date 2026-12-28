@@ -78,20 +78,26 @@ If using an environment-supplied password instead, omit `--env-file` and supply
    `ipfs.upload`, then click **Related logs** to open its logs in Loki. The IPFS
    span is present only when sharing is enabled.
 
-The current log link filters by trace ID and the selected span's time range,
-not by span ID. It can therefore include overlapping spans' logs, and its
-millisecond-rounded end time can omit logs at the end of the span. In the Loki
-pane, extend the time range slightly to see any missing boundary logs.
+The log link filters by both trace and span ID and extends the selected span's
+time range by two seconds on each side to include boundary logs. Logs without
+the selected span ID are not included.
 
 ## Dashboards and data
 
 The **Code executions** dashboard shows cumulative counts since process start.
 The **Execution traces** dashboard shows the maximum duration per interval and
 the longest duration in the selected range. Its mean is cumulative since process
-start. Tempo's trace search returns up to 100 matching traces, which the table
-sorts by duration; it is not guaranteed to return the globally slowest traces.
+start. The table uses an instant TraceQL metrics query to rank execution spans
+by duration across the selected range, grouped by trace ID; it does not depend
+on the limited trace-search results. A trace with multiple execution spans is
+represented by its longest one.
 To observe an upload failure, run a snippet with sharing enabled while IPFS is
 unavailable.
+
+The supplied data-source provisioning preserves the image's Prometheus, Tempo,
+Loki and Pyroscope links and configures span-specific log correlation. Changes
+to provisioning require recreating the observability container; its volume
+persists separately.
 
 Prometheus retention is limited to 24 hours; other components use image defaults.
 The Compose volume is retained when the container stops. This single container

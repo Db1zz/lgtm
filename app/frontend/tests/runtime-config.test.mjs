@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { cp, readdir } from "node:fs/promises";
 import { createServer } from "node:http";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const standalone = fileURLToPath(new URL("../.next/standalone/server.js", import.meta.url));
+
+await cp(new URL("../public/", import.meta.url), new URL("../.next/standalone/public/", import.meta.url), { recursive: true });
+await cp(new URL("../.next/static/", import.meta.url), new URL("../.next/standalone/.next/static/", import.meta.url), { recursive: true });
 
 async function listen(handler) {
   const server = createServer(handler);
@@ -55,6 +59,24 @@ test("one production build honors runtime backend and editor settings", async (t
     for await (const chunk of request) body += chunk;
     response.writeHead(201, { "Content-Type": "application/json" });
     response.end(JSON.stringify({ url: request.url, body }));
+  });
+
+  test("the editor and Google sign-in assets are served locally by the production build", async (t) => {
+    const frontend = await startFrontend(t, { MONACO_VS_URL: undefined });
+    const config = await (await fetch(`${frontend}/api/editor-config`)).json();
+    assert.equal(config.monacoVsUrl, "/monaco/vs");
+    const workers = await readdir(new URL("../node_modules/monaco-editor/min/vs/assets/", import.meta.url));
+    const worker = workers.find((name) => /^editor\.worker-.*\.js$/.test(name));
+    assert.ok(worker, "Monaco editor worker is present");
+    for (const asset of ["loader.js", "editor/editor.main.js", "editor/editor.main.css", "nls/lang/fr.js", `assets/${worker}`]) {
+      const response = await fetch(`${frontend}${config.monacoVsUrl}/${asset}`);
+      assert.equal(response.status, 200, asset);
+      assert.ok((await response.text()).length > 0, asset);
+    }
+    const button = await fetch(`${frontend}/google-signin.png`);
+    assert.equal(button.status, 200);
+    assert.match(button.headers.get("content-type"), /^image\/png/);
+    assert.ok((await button.arrayBuffer()).byteLength > 0);
   });
   const otherBackend = await listen((_request, response) => response.end("other backend"));
   t.after(() => {

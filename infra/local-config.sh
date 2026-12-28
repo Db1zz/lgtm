@@ -2,8 +2,25 @@
 
 load_google_credentials() {
   local config_file="$1"
+  case "${AUTH_GOOGLE_ENABLED:-}" in
+    false) unset GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET; return ;;
+    true|"") ;;
+    *) echo "Error: AUTH_GOOGLE_ENABLED must be true or false." >&2; return 1 ;;
+  esac
+
+  if [[ ! -e "$config_file" && ! -L "$config_file" ]]; then
+    if [[ "${GOOGLE_CLIENT_ID:-}" == *[![:space:]]* && "${GOOGLE_CLIENT_SECRET:-}" == *[![:space:]]* ]]; then
+      export GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET
+      return
+    fi
+    if [[ -z "${GOOGLE_CLIENT_ID:-}" && -z "${GOOGLE_CLIENT_SECRET:-}" && "${AUTH_GOOGLE_ENABLED:-}" != true ]]; then
+      return
+    fi
+    echo "Error: set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or neither." >&2
+    return 1
+  fi
   if [[ ! -f "$config_file" || ! -r "$config_file" ]]; then
-    echo "Error: Google credentials file $config_file is missing or unreadable." >&2
+    echo "Error: Google credentials file $config_file is unreadable or is not a regular file." >&2
     return 1
   fi
   if ! bash -n "$config_file" 2>/dev/null; then

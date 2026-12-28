@@ -3,13 +3,17 @@
   "version": "0.0.5-SNAPSHOT",
   "private": true,
   "scripts": {
+    "predev": "node scripts/copy-monaco.mjs",
     "dev": "next dev",
+    "prebuild": "node scripts/copy-monaco.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",
+    "geist": "1.10.0",
+    "monaco-editor": "0.58.0",
     "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1"

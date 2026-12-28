@@ -1,26 +1,30 @@
-TODO:
+*This project has been created as part of the 42 curriculum by mchatzip, gonische.*
 
-Vmware, debian, minikube
+## Description
 
-## Links
-Debian arm64 image: https://cdimage.debian.org/debian-cd/current/arm64/iso-cd/
+LGTM is a C++ playground that compiles submissions to WebAssembly, executes them
+with WASI, and displays their output. Successful runs can be published to IPFS
+and viewed through a gateway. Guests and Google users can browse public snippet
+history. Grafana provides execution metrics, traces and correlated logs.
 
-## Frontend
-- [x] A code editor (Monaco, CodeMirror, or similar)
-- [x] A pre-loaded code example that demonstrates the language’s capabilities
-- [x] A prominent "Run" button
-- [x] Visual feedback during execution (loading spinner, progress indicator)
-- [x] Clear error display when compilation or execution fails
-- [x] Beautiful output display when execution succeeds
-- [x] An IPFS link to share the code and its output with the world
+The frontend uses Next.js and Monaco; the Spring Boot backend uses Emscripten,
+Chicory, PostgreSQL, Keycloak and Kubo. The local observability stack combines
+OpenTelemetry Collector, Prometheus, Tempo, Loki and Grafana.
 
-## Backend
-- []  Receive code via API
-- []  Compile code to WebAssembly (WASM)
-- []  Execute WASM in a WASI runtime
-- []  Capture execution output
-- [x] Upload code and output to IPFS
-- []  Return results to frontend
+## Instructions
+
+Install Docker with Compose and OpenSSL. From the repository root, run:
+
+```sh
+make check   # inspect dependencies without starting services
+make         # start the local stack
+```
+
+Open [the playground](http://localhost:3000). Google credentials are optional;
+without them, choose a guest name. See [Run locally](#run-locally) for host
+dependency selection, ports, shutdown, tests and data persistence. The Makefile
+currently starts the **local** stack only; the subject's deployment on a VM
+and its installation requirements remain to be completed.
 
 ## Security
 The beauty of WASM/WASI is its capability-based security model. Your implementation
@@ -60,7 +64,8 @@ Keycloak databases to match. **This deletes local accounts, sessions and snippet
 data is retained. Back up the credential file and Compose volumes together if that data matters.
 Environment variables override the generated values; keep supplying the same overrides on later runs.
 
-The local launcher requires Google OAuth credentials. Create a Google OAuth **web application**,
+The local launcher starts in guest-only mode when Google credentials are absent. To enable
+Google sign-in, create a Google OAuth **web application**,
 configure its consent screen and test users as necessary, and add this authorized redirect URI:
 
 ```
@@ -69,10 +74,12 @@ http://localhost:8082/realms/lgtm/broker/google/endpoint
 
 Create a Git-ignored `.env.google` in the repository root with `GOOGLE_CLIENT_ID` and
 `GOOGLE_CLIENT_SECRET` shell assignments, and restrict it with `chmod 600 .env.google`. The
-launcher loads this file automatically and reports missing credentials before starting services.
+launcher loads this file automatically and rejects malformed or incomplete credentials before
+starting services. Alternatively, export both variables. Set `AUTH_GOOGLE_ENABLED=false` to
+start in guest-only mode even if the file exists.
 The backend updates the Keycloak Google provider on startup, including when enabling sign-in after
 an earlier guest-only run. Never commit credentials or put them in `NEXT_PUBLIC_*` variables.
-The Google sign-in button image is loaded from Google's developer site and requires network access.
+Google sign-in itself requires access to Google.
 
 Open `http://localhost:3000`. If changing the public frontend or Keycloak URLs, also update the
 Google redirect URI to `<AUTH_KEYCLOAK_PUBLIC_URL>/realms/lgtm/broker/google/endpoint`.
@@ -113,7 +120,8 @@ All service URLs are read server-side at runtime, so the same frontend build can
 | --- | --- | --- |
 | `PORT` | `3000` | Next.js listening port and launcher host port. |
 | `BACKEND_URL` | `http://localhost:8080` | Backend origin used by the server-side API proxy. The launcher uses the backend container's network address for a containerized frontend. |
-| `MONACO_VS_URL` | `https://cdn.jsdelivr.net/npm/monaco-editor@0.55.1/min/vs` | Browser-accessible base URL for Monaco's `vs` assets. Set it to an internally hosted, compatible Monaco asset directory for offline environments. This URL is sent to browsers and must not contain credentials. |
+| `MONACO_VS_URL` | `/monaco/vs` | Browser-accessible base URL for Monaco's `vs` assets. Override with a compatible asset directory if needed. This URL is sent to browsers and must not contain credentials. |
+| `AUTH_GOOGLE_ENABLED` | Automatic | Set to `false` to disable Google sign-in locally, even when credentials exist. |
 | `IPFS_API_URL` | `http://127.0.0.1:5001` | Kubo RPC origin used by the backend. The launcher uses loopback for a local backend and `http://ipfs:5001` for a containerized backend. Never expose RPC publicly. |
 | `IPFS_API_PORT`, `DATABASE_PORT` | `5001`, `5432` | Loopback host ports for Kubo RPC and PostgreSQL when the backend runs locally. |
 | `IPFS_API_TIMEOUT` | `10s` | Spring Boot duration allowed for an IPFS upload. |
@@ -164,7 +172,10 @@ To evaluate dependencies and show exactly why components would run locally or in
 The backend runs locally when JDK 25 or newer and the Maven wrapper are available;
 otherwise it runs in a container on the private IPFS network. Compilation uses the isolated
 compiler container in both cases; Emscripten is not installed in the backend image. The frontend
-runs locally when Node 26 and dependencies are available, or in a container otherwise. When only the frontend is containerized,
+runs locally when Node 26 and dependencies are available, or in a container otherwise. Install or
+refresh local frontend dependencies with `npm ci --prefix app/frontend` after updating the project.
+The first dependency install or container build needs access to its package and image registries;
+the browser loads the editor and fonts locally afterward. When only the frontend is containerized,
 the local backend listens on all interfaces by default so the container can reach it; use this
 development setup only on a trusted machine.
 
@@ -190,6 +201,19 @@ The account integration tests run only when `ACCOUNT_TEST_DATABASE_URL` points t
 Run `bash infra/local-config.test.sh` to test local credential generation and guest-only defaults.
 After a frontend production build, run `node --test app/frontend/tests/runtime-config.test.mjs` to verify runtime configuration against local mock services.
 
+### Local evaluation checklist
+
+- Start with `make`; enter a guest name and run the supplied example with code sharing off.
+- Run invalid C++ and a program that exceeds a configured execution limit; check the error shown.
+- Enable sharing for a successful run, open the returned IPFS gateway link, and inspect public history.
+  Public availability from a separate network still requires an independent connectivity check.
+- In Grafana, inspect execution counts, the slowest-execution table, a trace and its related logs
+  using the [browsing guide](observability/README.md#browsing-grafana).
+- Run `make test-local`, `npm --prefix app/frontend run build`, and
+  `node --test app/frontend/tests/runtime-config.test.mjs`.
+
+The local checks do not certify the subject's eventual deployment or acceptance on a clean VM.
+
 On a published release, the backend workflow publishes `ghcr.io/<owner>/lgtm-compiler` for
 `linux/amd64` and `linux/arm64` when the compiler Dockerfile, worker, or backend Docker build
 ignore file differs from the preceding release tag. The new image receives the release tag and
@@ -197,3 +221,12 @@ ignore file differs from the preceding release tag. The new image receives the r
 not publish the compiler image.
 
 If Docker is stopped, the script starts Docker Desktop or the available Docker runtime. If Docker is missing or cannot be started, the script exits with an error.
+
+## Resources
+
+- [WebAssembly](https://webassembly.org/) and [WASI](https://wasi.dev/)
+- [IPFS documentation](https://docs.ipfs.tech/)
+- [OpenTelemetry documentation](https://opentelemetry.io/docs/) and
+  [Grafana documentation](https://grafana.com/docs/)
+- AI assistance was used to research implementation options and assist with implementation,
+  tests and documentation.

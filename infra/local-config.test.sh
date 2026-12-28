@@ -5,7 +5,19 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT_DIR/infra/local-config.sh"
 temporary="$(mktemp -d)"
 mkdir "$temporary/infra" "$temporary/bin"
-trap 'rm -f "$temporary/config" "$temporary/grafana-config" "$temporary/run-local-stack.sh" "$temporary/.env.google" "$temporary/.env.grafana" "$temporary/.env.local-stack" "$temporary/.env.local-stack.reset-pending" "$temporary/docker.log" "$temporary/docker.log.otel" "$temporary/backend.log" "$temporary/infra/local-config.sh" "$temporary/bin/docker" "$temporary/bin/curl" "$temporary/bin/em++" "$temporary/jdk/bin/java" "$temporary/jdk/bin/javac" "$temporary/app/backend/mvnw" "$temporary/app/backend/target/opentelemetry-javaagent.jar"; rmdir "$temporary/infra" "$temporary/bin" "$temporary/jdk/bin" "$temporary/jdk" "$temporary/app/backend/target" "$temporary/app/backend" "$temporary/app" "$temporary"' EXIT
+cleanup_frontend_fixture() {
+  local directory
+  rm -f "$temporary/bin/node" "$temporary/app/frontend/node_modules/geist/package.json" \
+    "$temporary/app/frontend/node_modules/monaco-editor/min/vs/loader.js"
+  for directory in "$temporary/app/frontend/node_modules/geist" \
+      "$temporary/app/frontend/node_modules/monaco-editor/min/vs" \
+      "$temporary/app/frontend/node_modules/monaco-editor/min" \
+      "$temporary/app/frontend/node_modules/monaco-editor" \
+      "$temporary/app/frontend/node_modules" "$temporary/app/frontend"; do
+    if [[ -d "$directory" ]]; then rmdir "$directory"; fi
+  done
+}
+trap 'cleanup_frontend_fixture; rm -f "$temporary/config" "$temporary/grafana-config" "$temporary/run-local-stack.sh" "$temporary/.env.google" "$temporary/.env.grafana" "$temporary/.env.local-stack" "$temporary/.env.local-stack.reset-pending" "$temporary/docker.log" "$temporary/docker.log.otel" "$temporary/backend.log" "$temporary/infra/local-config.sh" "$temporary/bin/docker" "$temporary/bin/curl" "$temporary/bin/em++" "$temporary/jdk/bin/java" "$temporary/jdk/bin/javac" "$temporary/app/backend/mvnw" "$temporary/app/backend/target/opentelemetry-javaagent.jar"; rmdir "$temporary/infra" "$temporary/bin" "$temporary/jdk/bin" "$temporary/jdk" "$temporary/app/backend/target" "$temporary/app/backend" "$temporary/app" "$temporary"' EXIT
 
 unset DATABASE_PASSWORD KEYCLOAK_DATABASE_PASSWORD KEYCLOAK_CLIENT_SECRET KEYCLOAK_ADMIN_CLIENT_SECRET
 unset GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET AUTH_GOOGLE_ENABLED
@@ -60,11 +72,25 @@ fi
 [[ "$output" == *"local configuration helper"*"missing or unreadable"* ]]
 
 cp "$ROOT_DIR/infra/local-config.sh" "$temporary/infra/local-config.sh"
-if output="$(bash "$temporary/run-local-stack.sh" --check 2>&1)"; then
-  echo "Expected a missing Google credentials file to fail." >&2
+printf '%s\n' '#!/usr/bin/env bash' 'exit 0' > "$temporary/bin/docker"
+chmod +x "$temporary/bin/docker"
+unset GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET AUTH_GOOGLE_ENABLED
+output="$(PATH="$temporary/bin:$PATH" bash "$temporary/run-local-stack.sh" --check 2>&1)"
+[[ "$output" == *"Check complete."* ]]
+
+if output="$(PATH="$temporary/bin:$PATH" AUTH_GOOGLE_ENABLED=true bash "$temporary/run-local-stack.sh" --check 2>&1)"; then
+  echo "Expected explicitly enabled Google sign-in without credentials to fail." >&2
   exit 1
 fi
-[[ "$output" == *"Google credentials file"*"missing or unreadable"* ]]
+[[ "$output" == *"set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET"* ]]
+if output="$(PATH="$temporary/bin:$PATH" GOOGLE_CLIENT_ID=synthetic-client-id bash "$temporary/run-local-stack.sh" --check 2>&1)"; then
+  echo "Expected incomplete inherited Google credentials to fail." >&2
+  exit 1
+fi
+[[ "$output" == *"set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET"* ]]
+output="$(PATH="$temporary/bin:$PATH" GOOGLE_CLIENT_ID=synthetic-client-id GOOGLE_CLIENT_SECRET=synthetic-client-secret \
+  bash "$temporary/run-local-stack.sh" --check 2>&1)"
+[[ "$output" == *"Check complete."* ]]
 
 printf "GOOGLE_CLIENT_ID='synthetic-client-id'\nGOOGLE_CLIENT_SECRET='   '\n" > "$temporary/.env.google"
 if output="$(GOOGLE_CLIENT_SECRET=inherited bash "$temporary/run-local-stack.sh" --check 2>&1)"; then
@@ -79,6 +105,8 @@ if output="$(bash "$temporary/run-local-stack.sh" --check 2>&1)"; then
   exit 1
 fi
 [[ "$output" == *"invalid shell syntax in Google credentials file"* ]]
+output="$(PATH="$temporary/bin:$PATH" AUTH_GOOGLE_ENABLED=false bash "$temporary/run-local-stack.sh" --check 2>&1)"
+[[ "$output" == *"Check complete."* ]]
 
 printf "GOOGLE_CLIENT_ID='synthetic-client-id'\nGOOGLE_CLIENT_SECRET='synthetic-client-secret'\n" > "$temporary/.env.google"
 printf '%s\n' '#!/usr/bin/env bash' \
@@ -97,6 +125,19 @@ output="$(PATH="$temporary/bin:$PATH" KEYCLOAK_PORT=18082 AUTH_KEYCLOAK_PUBLIC_U
   EXPECTED_KEYCLOAK_PORT=18082 EXPECTED_KEYCLOAK_PUBLIC_URL=https://keycloak.example \
   bash "$temporary/run-local-stack.sh" --check 2>&1)"
 [[ "$output" == *"Check complete."* && "$output" != *"Docker daemon is stopped."* ]]
+
+mkdir -p "$temporary/app/frontend/node_modules"
+printf '%s\n' '#!/usr/bin/env bash' '[[ "$1" == -p ]] && echo 26' > "$temporary/bin/node"
+chmod +x "$temporary/bin/node"
+output="$(PATH="$temporary/bin:$PATH" EXPECTED_KEYCLOAK_PORT=8082 \
+  EXPECTED_KEYCLOAK_PUBLIC_URL=http://localhost:8082 bash "$temporary/run-local-stack.sh" --check 2>&1)"
+[[ "$output" == *"Frontend: container"* && "$output" == *"Frontend dependencies are incomplete"* ]]
+mkdir -p "$temporary/app/frontend/node_modules/geist" "$temporary/app/frontend/node_modules/monaco-editor/min/vs"
+touch "$temporary/app/frontend/node_modules/geist/package.json" "$temporary/app/frontend/node_modules/monaco-editor/min/vs/loader.js"
+output="$(PATH="$temporary/bin:$PATH" EXPECTED_KEYCLOAK_PORT=8082 \
+  EXPECTED_KEYCLOAK_PUBLIC_URL=http://localhost:8082 bash "$temporary/run-local-stack.sh" --check 2>&1)"
+[[ "$output" == *"Frontend: local"* ]]
+cleanup_frontend_fixture
 
 printf '%s\n' '#!/usr/bin/env bash' \
   'printf "%s\n" "$*" >> "$MOCK_DOCKER_LOG"' \
@@ -126,7 +167,7 @@ printf '%s\n' '#!/usr/bin/env bash' \
   'if [[ "$1" == compose && "$4" == port ]]; then echo 127.0.0.1:8081; exit 0; fi' \
   'if [[ "$1" == inspect ]]; then echo "${MOCK_OBSERVABILITY_STATUS:-healthy}"; exit 0; fi' \
   'if [[ "$1" == container && "$2" == inspect ]]; then exit 1; fi' \
-  'if [[ "$1" == create ]]; then for arg in "$@"; do case "$arg" in */backend-otel.env) cp "$arg" "$MOCK_DOCKER_LOG.otel" ;; esac; done; fi' \
+  'if [[ "$1" == create ]]; then printf "google-enabled=%s\n" "$AUTH_GOOGLE_ENABLED" >> "$MOCK_DOCKER_LOG"; for arg in "$@"; do case "$arg" in */backend-otel.env) cp "$arg" "$MOCK_DOCKER_LOG.otel" ;; esac; done; fi' \
   'if [[ "$1" == build || "$1" == create || "$1" == network || "$1" == rm ]]; then exit 0; fi' \
   'if [[ "$1" == start ]]; then kill -s INT "$PPID"; exit 0; fi' \
   'echo "Unexpected Docker command: $*" >&2; exit 1' > "$temporary/bin/docker"
@@ -137,6 +178,29 @@ printf '%s\n' '#!/usr/bin/env bash' \
 chmod +x "$temporary/bin/curl"
 unset AUTH_FRONTEND_URL AUTH_COOKIE_SECURE BACKEND_ENV_FILE
 
+rm "$temporary/.env.google"
+if output="$(PATH="$temporary/bin:$PATH" MOCK_DOCKER_LOG="$temporary/docker.log" MOCK_INTERRUPT_AT=start \
+  bash "$temporary/run-local-stack.sh" 2>&1)"; then
+  echo "Expected an interrupted guest-only launcher to exit nonzero." >&2
+  exit 1
+else
+  status=$?
+fi
+[[ "$status" == 130 && "$output" == *"starting in guest-only mode"* ]]
+grep -Fx 'google-enabled=false' "$temporary/docker.log" >/dev/null
+printf "GOOGLE_CLIENT_ID='synthetic-client-id'\nGOOGLE_CLIENT_SECRET='synthetic-client-secret'\n" > "$temporary/.env.google"
+: > "$temporary/docker.log"
+if output="$(PATH="$temporary/bin:$PATH" MOCK_DOCKER_LOG="$temporary/docker.log" MOCK_INTERRUPT_AT=start \
+  AUTH_GOOGLE_ENABLED=false bash "$temporary/run-local-stack.sh" 2>&1)"; then
+  echo "Expected an interrupted guest-only launcher to exit nonzero." >&2
+  exit 1
+else
+  status=$?
+fi
+[[ "$status" == 130 ]]
+grep -Fx 'google-enabled=false' "$temporary/docker.log" >/dev/null
+
+: > "$temporary/docker.log"
 if output="$(PATH="$temporary/bin:$PATH" MOCK_DOCKER_LOG="$temporary/docker.log" MOCK_INTERRUPT_AT=info \
   bash "$temporary/run-local-stack.sh" 2>&1)"; then
   echo "Expected an interrupted launcher to exit nonzero." >&2

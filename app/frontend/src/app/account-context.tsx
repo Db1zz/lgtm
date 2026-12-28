@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 type User = { username: string; guest: boolean };
@@ -177,10 +178,7 @@ function GoogleSignInButton({ enabled }: { enabled: boolean }) {
   return (
     <button className="account-google" type="submit" disabled={!enabled}
       aria-label="Sign in with Google" title={enabled ? undefined : "Google sign-in is not configured"}>
-      {/* Google's pre-approved button asset preserves the official branding. */}
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="https://developers.google.com/static/identity/gsi/web/images/standard-button-white.png"
-        alt="" width={180} height={40} referrerPolicy="no-referrer" />
+      <Image src="/google-signin.png" alt="" width={180} height={40} unoptimized />
     </button>
   );
 }
