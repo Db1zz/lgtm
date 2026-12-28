@@ -32,7 +32,8 @@ echo "[2/4] Installing prerequisites..."
 apt-get install -y \
     curl \
     ca-certificates \
-    iptables
+    iptables \
+	git
 
 # Install K3s
 echo "[3/4] Installing K3s..."
