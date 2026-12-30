@@ -23,9 +23,9 @@ spec:
         - name: postgres-pvc
           mountPath: /var/lib/postgresql
         envFrom:
-          - secretKeyRef:
+          - secretRef:
             name: postgres-secret
-          - secretKeyRef:
+          - secretRef:
             name: keycloak-secret
           - configMapRef:
             name: global-config

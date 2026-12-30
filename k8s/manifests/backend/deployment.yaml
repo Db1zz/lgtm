@@ -18,9 +18,9 @@ spec:
         ports:
         - containerPort: 8080
         envFrom:
-          - secretKeyRef:
+          - secretRef:
             name: postgres-secret
-          - secretKeyRef:
+          - secretRef:
             name: keycloak-secret
           - configMapRef:
             name: global-config
