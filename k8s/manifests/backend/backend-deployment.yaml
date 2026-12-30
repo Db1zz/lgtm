@@ -19,7 +19,7 @@ spec:
         - containerPort: 8080
         env:
           - name: DATABASE_URL
-            value: "jdbc:postgresql://postgres.postgres.svc.cluster.local:5432/lgtm"
+            value: "jdbc:postgresql://postgres-service.postgres.svc.cluster.local:5432/lgtm"
           - name: DATABASE_USER
             value: test
           - name: DATABASE_PASSWORD
