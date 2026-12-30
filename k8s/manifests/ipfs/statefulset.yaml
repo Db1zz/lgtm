@@ -17,8 +17,12 @@ spec:
       - name: ipfs
         image: ipfs/kubo:v0.35.0
         ports:
-        - containerPort: 4001
-          name: ipfs
+          - name: swarm
+            containerPort: 4001
+          - name: api
+            containerPort: 5001
+          - name: gateway
+            containerPort: 8080
         volumeMounts:
         - name: ipfs-pvc
           mountPath: /data/ipfs

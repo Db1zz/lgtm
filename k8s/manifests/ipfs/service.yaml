@@ -6,5 +6,17 @@ spec:
   selector:
     app: ipfs
   ports:
-  - port: 4001
-    targetPort: 4001
+    - name: api
+      port: 5001
+      targetPort: 5001
+    - name: gateway
+      port: 8080
+      targetPort: 8080
+    - name: swarm-tcp
+      port: 4001
+      targetPort: 4001
+      protocol: TCP
+    - name: swarm-udp
+      port: 4001
+      targetPort: 4001
+      protocol: UDP
