@@ -24,11 +24,11 @@ spec:
           mountPath: /var/lib/postgresql
         envFrom:
           - secretRef:
-            name: postgres-secret
+              name: postgres-secret
           - secretRef:
-            name: keycloak-secret
+              name: keycloak-secret
           - configMapRef:
-            name: global-config
+              name: global-config
       volumes:
         - name: postgres-pvc
           persistentVolumeClaim:
