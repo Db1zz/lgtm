@@ -28,13 +28,25 @@ spec:
           - name: POSTGRES_USER
             valueFrom:
               secretKeyRef:
-                name: postgres-secret
+                name: db-secret
                 key: POSTGRES_USER
           - name: POSTGRES_PASSWORD
             valueFrom:
               secretKeyRef:
-                name: postgres-secret
+                name: db-secret
                 key: POSTGRES_PASSWORD
+          - name: KEYCLOAK_DB
+            value: keycloak
+          - name: KEYCLOAK_USER
+            valueFrom:
+              secretKeyRef:
+                name: db-secret
+                key: KEYCLOAK_USER
+          - name: KEYCLOAK_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: db-secret
+                key: KEYCLOAK_PASSWORD
       volumes:
         - name: postgres-pvc
           persistentVolumeClaim:
