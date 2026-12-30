@@ -1,0 +1,28 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: ipfs-statefulset
+spec:
+  selector:
+    matchLabels:
+      app: ipfs
+  serviceName: ipfs-service
+  replicas: 1
+  template:
+    metadata:
+      labels:
+        app: ipfs
+    spec:
+      containers:
+      - name: ipfs
+        image: ipfs/kubo:v0.35.0
+        ports:
+        - containerPort: 4001
+          name: ipfs
+        volumeMounts:
+        - name: ipfs-pvc
+          mountPath: /data/ipfs
+      volumes:
+        - name: ipfs-pvc
+          persistentVolumeClaim:
+            claimName: ipfs-pvc
