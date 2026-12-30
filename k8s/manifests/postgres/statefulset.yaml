@@ -22,16 +22,13 @@ spec:
         volumeMounts:
         - name: postgres-pvc
           mountPath: /var/lib/postgresql
-        env:
-          - name: POSTGRES_DB
-            value: lgtm
-          - name: KEYCLOAK_DB
-            value: keycloak
         envFrom:
           - secretKeyRef:
             name: postgres-secret
           - secretKeyRef:
             name: keycloak-secret
+          - configMapRef:
+              name: global-config
       volumes:
         - name: postgres-pvc
           persistentVolumeClaim:

@@ -15,18 +15,12 @@ spec:
       - name: keycloak
         image: quay.io/keycloak/keycloak:26.4.0
         ports:
-        - containerPort: 8082
-        env: 
-          - name: KC_DB
-            value: lgtm
-          - name: KC_DB_URL
-            value: "jdbc:postgresql://postgres-service.postgres.svc.cluster.local:5432/lgtm"
-          - name: KC_HOSTNAME
-            value: TODO
-          - name: AUTH_FRONTEND_URL
-            value: TODO
+        - name: http
+          containerPort: 8080
         envFrom:
           - secretRef:
               name: keycloak-secret
           - secretRef:
               name: postgres-secret
+          - configMapRef:
+              name: global-config

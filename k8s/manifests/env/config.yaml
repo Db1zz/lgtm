@@ -1,0 +1,28 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: global-config
+data:
+  # IPFS
+  IPFS_API_URL: "http://ipfs-service:5001"
+  IPFS_GATEWAY_URL: "http://ipfs-service:8080"
+
+  # Postgres
+  POSTGRES_DB: lgtm
+  KEYCLOAK_DB: keycloak
+  DATABASE_HOST: "postgres-service.postgres.svc.cluster.local"
+  DATABASE_URL: "jdbc:postgresql://${postgres-service.postgres.svc.cluster.local}:${DATABASE_PORT}/${POSTGRES_DB}"
+  DATABASE_PORT: "5432"
+  DATABASE_NAME: "lgtm"
+
+  # Keycloak
+  KC_DB: postgres
+  KC_DB_URL: "jdbc:postgresql://postgres-service.postgres.svc.cluster.local:5432/keycloak"
+  KC_HOSTNAME: "https://auth.example.com"
+  KC_HTTP_ENABLED: "true"
+  KC_PROXY_HEADERS: "xforwarded"
+
+  # Auth
+  AUTH_FRONTEND_URL: "https://lgtm.example.com"
+  AUTH_KEYCLOAK_PUBLIC_URL: "https://auth.example.com"
+  AUTH_KEYCLOAK_INTERNAL_URL: "http://keycloak-service:8080"

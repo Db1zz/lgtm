@@ -17,11 +17,10 @@ spec:
         image: ghcr.io/db1zz/lgtm-backend:0.0.5
         ports:
         - containerPort: 8080
-        env:
-          - name: DATABASE_URL
-            value: "jdbc:postgresql://postgres-service.postgres.svc.cluster.local:5432/lgtm"
         envFrom:
           - secretKeyRef:
             name: postgres-secret
           - secretKeyRef:
             name: keycloak-secret
+          - configMapRef:
+              name: global-config
