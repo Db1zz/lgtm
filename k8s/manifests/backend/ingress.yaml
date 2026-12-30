@@ -2,8 +2,6 @@ apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: backend-ingress
-  labels:
-    app.kubernetes.io/name: backend-ingress
 spec:
   rules:
   - host: lgtm.42
