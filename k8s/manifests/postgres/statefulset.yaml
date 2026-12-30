@@ -28,7 +28,7 @@ spec:
           - secretKeyRef:
             name: keycloak-secret
           - configMapRef:
-              name: global-config
+            name: global-config
       volumes:
         - name: postgres-pvc
           persistentVolumeClaim:
