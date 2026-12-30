@@ -8,15 +8,15 @@ data:
   IPFS_GATEWAY_URL: "http://ipfs-service:8080"
 
   # Postgres
-  POSTGRES_DB: lgtm
-  KEYCLOAK_DB: keycloak
+  POSTGRES_DB: "lgtm"
+  KEYCLOAK_DB: "keycloak"
   DATABASE_HOST: "postgres-service.postgres.svc.cluster.local"
-  DATABASE_URL: "jdbc:postgresql://${postgres-service.postgres.svc.cluster.local}:${DATABASE_PORT}/${POSTGRES_DB}"
   DATABASE_PORT: "5432"
   DATABASE_NAME: "lgtm"
+  DATABASE_URL: "jdbc:postgresql://postgres-service.postgres.svc.cluster.local:5432/lgtm"
 
   # Keycloak
-  KC_DB: postgres
+  KC_DB: "postgres"
   KC_DB_URL: "jdbc:postgresql://postgres-service.postgres.svc.cluster.local:5432/keycloak"
   KC_HOSTNAME: "https://auth.example.com"
   KC_HTTP_ENABLED: "true"
