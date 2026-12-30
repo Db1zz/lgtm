@@ -28,3 +28,5 @@ spec:
         envFrom:
           - secretRef:
               name: keycloak-secret
+          - secretRef:
+              name: postgres-secret

@@ -20,7 +20,8 @@ spec:
         env:
           - name: DATABASE_URL
             value: "jdbc:postgresql://postgres-service.postgres.svc.cluster.local:5432/lgtm"
-          - name: DATABASE_USER
-            value: test
-          - name: DATABASE_PASSWORD
-            value: test
+        envFrom:
+          - secretKeyRef:
+            name: postgres-secret
+          - secretKeyRef:
+            name: keycloak-secret

@@ -29,7 +29,9 @@ spec:
             value: keycloak
         envFrom:
           - secretKeyRef:
-            name: db-secret
+            name: postgres-secret
+          - secretKeyRef:
+            name: keycloak-secret
       volumes:
         - name: postgres-pvc
           persistentVolumeClaim:

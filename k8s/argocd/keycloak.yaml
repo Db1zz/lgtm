@@ -5,10 +5,16 @@ metadata:
   namespace: argocd
 spec:
   project: default
-  source:
-    repoURL: https://github.com/Db1zz/lgtm
-    targetRevision: argocd
-    path: k8s/manifests/keycloak
+  sources:
+    - repoURL: https://github.com/Db1zz/lgtm
+      targetRevision: argocd
+      path: k8s/manifests/keycloak
+    - repoURL: https://github.com/Db1zz/lgtm
+      targetRevision: argocd
+      path: k8s/manifests/secrets/keycloak
+    - repoURL: https://github.com/Db1zz/lgtm
+      targetRevision: argocd
+      path: k8s/manifests/secrets/postgres
   destination:
     server: https://kubernetes.default.svc
     namespace: keycloak

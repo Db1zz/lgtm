@@ -2,7 +2,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: keycloak-db-innitializer
-  namespace: postgres  
+  namespace: postgres
 data:
   init.sh: |
     #!/bin/sh
@@ -15,9 +15,9 @@ data:
       -U "$POSTGRES_USER" \
       -d postgres \
       -v ON_ERROR_STOP=1 \
-      -v keycloak_user="$KEYCLOAK_USER" \
+      -v keycloak_user="$KC_DB_USERNAME" \
       -v keycloak_db="$KEYCLOAK_DB" \
-      -v keycloak_password="$KEYCLOAK_PASSWORD" <<'SQL'
+      -v keycloak_password="$KC_DB_PASSWORD" <<'SQL'
     CREATE USER :"keycloak_user" WITH PASSWORD :'keycloak_password';
     CREATE DATABASE :"keycloak_db" OWNER :"keycloak_user";
     SQL
