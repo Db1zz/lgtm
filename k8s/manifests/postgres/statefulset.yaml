@@ -23,6 +23,8 @@ spec:
         - name: postgres-pvc
           mountPath: /var/lib/postgresql
         env:
+          - name: POSTGRES_DB
+            value: lgtm
           - name: POSTGRES_USER
             valueFrom:
               secretKeyRef:
