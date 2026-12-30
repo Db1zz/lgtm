@@ -13,6 +13,6 @@ spec:
         path: "/"
         backend:
           service:
-            name: backend-ingress
+            name: backend-service
             port: 
               number: 8080
