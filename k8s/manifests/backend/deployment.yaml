@@ -27,7 +27,7 @@ spec:
             valueFrom:
               secretKeyRef:
                 name: postgres-secret
-                key: POSTGRESS_USER
+                key: POSTGRES_USER
           - name: DATABASSE_PASSWORD
             valueFrom:
               secretKeyRef:
