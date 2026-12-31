@@ -8,9 +8,6 @@ spec:
   sources:
     - repoURL: https://github.com/Db1zz/lgtm
       targetRevision: argocd
-      path: k8s/manifests/postgres
-    - repoURL: https://github.com/Db1zz/lgtm
-      targetRevision: argocd
       path: k8s/manifests/secrets/postgres
     - repoURL: https://github.com/Db1zz/lgtm
       targetRevision: argocd
@@ -18,6 +15,9 @@ spec:
     - repoURL: https://github.com/Db1zz/lgtm
       targetRevision: argocd
       path: k8s/manifests/env
+    - repoURL: https://github.com/Db1zz/lgtm
+      targetRevision: argocd
+      path: k8s/manifests/postgres
   destination:
     server: https://kubernetes.default.svc
     namespace: postgres
