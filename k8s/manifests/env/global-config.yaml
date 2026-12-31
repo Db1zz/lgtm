@@ -25,4 +25,4 @@ data:
   # Auth
   AUTH_FRONTEND_URL: "https://lgtm.example.com"
   AUTH_KEYCLOAK_PUBLIC_URL: "https://auth.example.com"
-  AUTH_KEYCLOAK_INTERNAL_URL: "http://keycloak-service:8080"
+  AUTH_KEYCLOAK_INTERNAL_URL: "http://keycloak-service.keycloak.svc.cluster.local:8080"
