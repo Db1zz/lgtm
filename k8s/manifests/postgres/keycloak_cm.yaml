@@ -8,12 +8,9 @@ data:
     #!/bin/sh
     set -eu
 
-    export PGPASSWORD="$POSTGRES_PASSWORD"
-
     psql \
       -h postgres-service \
       -U "$POSTGRES_USER" \
-      -d postgres \
       -v ON_ERROR_STOP=1 \
       -v keycloak_user="$KC_DB_USERNAME" \
       -v keycloak_db="$KEYCLOAK_DB" \
