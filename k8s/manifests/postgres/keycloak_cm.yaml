@@ -6,12 +6,10 @@ metadata:
 data:
   init.sh: |
     #!/bin/sh
-    set -eu
 
     psql \
-      -h postgres-service \
       -U "$POSTGRES_USER" \
-      -v ON_ERROR_STOP=1 \
+      -d $DATABASE_NAME \
       -v keycloak_user="$KC_DB_USERNAME" \
       -v keycloak_db="$KEYCLOAK_DB" \
       -v keycloak_password="$KC_DB_PASSWORD" <<'SQL'

@@ -33,3 +33,6 @@ spec:
         - name: postgres-pvc
           persistentVolumeClaim:
             claimName: postgres-pvc
+        - name: keycloak-db-innitializer
+          configMap:
+            name: keycloak-db-innitializer
