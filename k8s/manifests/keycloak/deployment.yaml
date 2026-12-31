@@ -14,6 +14,8 @@ spec:
       containers:
       - name: keycloak
         image: quay.io/keycloak/keycloak:26.4.0
+        command: ["/opt/keycloak/bin/kc.sh"]
+        args: ["start-dev", "--import-realm"]
         ports:
         - name: http
           containerPort: 8080
